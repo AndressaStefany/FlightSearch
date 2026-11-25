@@ -2,6 +2,7 @@
 
 Run with:  streamlit run app.py
 
+Sidebar: open RFP processes (several can run in parallel) and settings.
 Left: the step-by-step workflow with explicit human checkpoints, plus Mailbox /
 Database / Pipeline tabs. Right: the "Agent orchestration" panel.
 """
@@ -39,9 +40,9 @@ def render_workflow(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext)
 def main() -> None:
     st.set_page_config(page_title="Air Freight RFP Copilot", page_icon="✈️", layout="wide")
     init_state()
-    upload, llm_client = render_sidebar()
+    llm_client = render_sidebar()
     try:
-        rfp, transit = load_data(upload.getvalue() if upload else None)
+        rfp, transit = load_data(st.session_state.source_file)
     except ValueError as error:
         st.error(f"Could not read the workbook: {error}")
         st.stop()

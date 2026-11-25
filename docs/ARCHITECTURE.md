@@ -135,7 +135,7 @@ FlightSearch/
 ├── app.py                  # entry point: wires sidebar, panel, tabs and workflow steps
 ├── rfp_app/
 │   ├── config.py           # paths, Gemini models, mock pricing constants, mailbox identities
-│   ├── models.py           # value objects: RfpInfo, Email, Proposal, Meeting
+│   ├── models.py           # value objects: RfpInfo, Email, Proposal, Meeting, ProcessRecord
 │   ├── agent_log.py        # AgentEvent / AgentLog / AgentLogger → orchestration panel + DB audit
 │   ├── llm.py              # LLMClient protocol, GeminiClient (retry + fallback + cooldown), OfflineClient
 │   ├── context.py          # AgentContext = LLM client + log, injected into every agent
@@ -146,18 +146,19 @@ FlightSearch/
 │   ├── emails.py           # Agent 4: compose_quote_email(), classify_customer_reply()
 │   ├── workflow.py         # pure pipeline logic: analyse_rfp(), human edits and overrides
 │   ├── scheduling.py       # next_business_slot(), build_kickoff_meeting(), to_ics()
+│   ├── snapshot.py         # encode()/decode(): one RFP process's session state ↔ JSON
 │   ├── database.py         # Database: SQLite schema + read/write helpers
 │   ├── diagram.py          # Graphviz DOT for pipeline + per-lane route
 │   └── ui/                 # Streamlit only
-│       ├── state.py        # Stage enum, session state, cached DB / Gemini client, mock mailbox
+│       ├── state.py        # Stage enum, session state, process save/switch, cached DB / Gemini client, mock mailbox
 │       ├── widgets.py      # human checkpoint banner, step expander, e-mail editor
-│       ├── sidebar.py      # RFP settings + LLM switch
+│       ├── sidebar.py      # process switcher, RFP settings, LLM switch
 │       ├── panel.py        # agent orchestration panel + stepper
 │       ├── analysis_steps.py  # steps 1-2 (ingest, lane review)
 │       ├── pricing_steps.py   # steps 3-4 (pricing request, price review)
 │       ├── closing_steps.py   # steps 5-6 (quote, shipper reply, kick-off)
 │       └── tabs.py         # mailbox, database and pipeline tabs
-├── tests/                  # offline pytest suite (fake LLM): agents + workflow
+├── tests/                  # offline pytest suite (fake LLM): agents, workflow, LLM retry, processes
 ├── pyproject.toml          # Ruff + pytest configuration
 ├── docs/ARCHITECTURE.md    # this file
 └── data/                   # input workbook (+ rfp_app.db created at runtime)
@@ -229,6 +230,15 @@ core runs (and is tested) without a browser or network.
 | `meetings` | proposal_id, title, start, end, attendees, agenda |
 | `emails` | direction (OUTBOUND/INBOUND), sender, recipient, subject, body |
 | `agent_events` | agent, kind, message, detail, created_at |
+| `processes` | rfp_name, stage, state (JSON snapshot), source_file (uploaded workbook), updated_at |
+
+* **Parallel processes.** Each RFP is a *process*. It is saved to `processes` when the analysis
+  starts and again at every stage change: `goto()` in `ui/state.py` is the only place the stage
+  changes, so it is also the only place that saves. `snapshot.py` turns the session values (lanes
+  DataFrame, e-mails, classification, meeting, agent events, RFP settings) into JSON and back, with
+  one codec per key, and never uses pickle. The sidebar lists the processes that are not done yet
+  (**📂 Processes**). Picking one saves the current process and restores the chosen one, including
+  its orchestration log and uploaded workbook; **➕ New RFP** starts an empty one.
 
 ### 5.7 `llm`, `context` and `workflow`
 * Agents depend on the `LLMClient` protocol (`generate(request, log) -> parsed | None`), never on
@@ -290,3 +300,19 @@ Environment variables: `GEMINI_API_KEY`, `GEMINI_MODELS` (comma-separated fallba
 * Routing minimises **transit days**, not cost, and ignores connection or dwell times and capacity.
 * Only accepted and declined proposals are saved to `proposals`. "Changes requested" loops back to
   price review.
+* **Processes are saved per stage.** Edits made inside a step and not yet confirmed (for example a
+  price typed but not approved) are lost if the browser tab is closed, but they are kept when you
+  switch processes. If the same process is open in two tabs, the last save wins. Finished processes
+  leave the sidebar list; their proposal stays in `proposals`.
+
+---
+
+## 8. Next steps
+
+* **Login (SSO).** Every process is visible to everyone who opens the app, which suits a single
+  RFP team. To link processes to users, add the company's single sign-on with Streamlit's built-in
+  OIDC support (`st.login` / `st.user`), not a homemade login, plus a `user` column on `processes`
+  to filter "my processes".
+* **Real inbox.** The Pricing reply is simulated and arrives at once. With real e-mail, a small job
+  polling the inbox (or a mail-server webhook) would match each reply to its process and move it
+  from *Pricing request* to *Review prices*. The sidebar already shows the stage each process is waiting at.

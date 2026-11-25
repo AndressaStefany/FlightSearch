@@ -7,6 +7,7 @@ proposal_lanes  one row per lane of a proposal (route, requirements, price)
 meetings        kick-off meetings scheduled after acceptance
 emails          every e-mail sent/received by the app (mock mailbox)
 agent_events    audit trail of the agent orchestration log
+processes       RFP processes in progress, saved at every stage so they can be resumed
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import pandas as pd
 
 from . import config
 from .agent_log import AgentEvent
-from .models import Email, Meeting, Proposal
+from .models import Email, Meeting, ProcessRecord, ProcessSummary, Proposal
 from .pricing import total_value
 
 SCHEMA = """
@@ -86,9 +87,24 @@ CREATE TABLE IF NOT EXISTS agent_events (
     detail     TEXT,
     created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS processes (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    rfp_name     TEXT,
+    stage        INTEGER NOT NULL,
+    state        TEXT NOT NULL,   -- JSON snapshot of the session (rfp_app.snapshot)
+    source_file  BLOB,            -- uploaded workbook, NULL = bundled mock data
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
 """
 
-TABLES = ["proposals", "proposal_lanes", "meetings", "emails", "agent_events"]
+TABLES = [
+    "proposals",
+    "proposal_lanes",
+    "meetings",
+    "emails",
+    "agent_events",
+]  # browsable in the UI
 
 
 class Database:
@@ -118,6 +134,44 @@ class Database:
     def save_meeting(self, meeting: Meeting) -> None:
         with self._connect() as con:
             _insert(con, "meetings", {**asdict(meeting), "created_at": _now()})
+
+    def save_process(self, process: ProcessRecord) -> int:
+        """Insert a new process (``id`` None) or overwrite an existing one; returns its id."""
+        row = {
+            "rfp_name": process.rfp_name,
+            "stage": process.stage,
+            "state": process.state,
+            "source_file": process.source_file,
+            "updated_at": _now(),
+        }
+        with self._connect() as con:
+            if process.id is None:
+                return _insert(con, "processes", {**row, "created_at": _now()})
+            assignments = ", ".join(f"{column} = ?" for column in row)
+            con.execute(
+                f"UPDATE processes SET {assignments} WHERE id = ?", (*row.values(), process.id)
+            )
+        return process.id
+
+    def load_process(self, process_id: int) -> ProcessRecord:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT id, rfp_name, stage, state, source_file FROM processes WHERE id = ?",
+                (process_id,),
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"No saved process with id {process_id}")
+        return ProcessRecord(*row)
+
+    def list_processes(self, before_stage: int) -> list[ProcessSummary]:
+        """Processes not yet past ``before_stage``, most recently updated first."""
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT id, rfp_name, stage FROM processes WHERE stage < ? "
+                "ORDER BY updated_at DESC, id DESC",
+                (before_stage,),
+            ).fetchall()
+        return [ProcessSummary(*row) for row in rows]
 
     def read_table(self, table: str) -> pd.DataFrame:
         if table not in TABLES:

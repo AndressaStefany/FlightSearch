@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import pandas as pd
 
@@ -38,3 +39,20 @@ class Meeting:
     end: str
     attendees: str
     agenda: str
+
+
+@dataclass(frozen=True)
+class ProcessRecord:
+    """One RFP process as stored; ``state`` is a JSON snapshot (see ``rfp_app.snapshot``)."""
+
+    id: int | None  # None until the process is first saved
+    rfp_name: str
+    stage: int
+    state: str
+    source_file: bytes | None = None  # uploaded workbook; None means the bundled mock data
+
+
+class ProcessSummary(NamedTuple):
+    id: int
+    rfp_name: str
+    stage: int

@@ -5,8 +5,9 @@ extracts each lane's special requirements, routes the lane over the carrier's fl
 (including connections), gets prices from the Pricing team by email, sends the quote, and, once the
 shipper accepts, schedules a kick-off and logs the proposal to SQL.
 
-Human checkpoints are marked 🧑‍💼 throughout. An **Agent orchestration** panel shows what each AI
-agent is doing.
+Several RFPs can run in parallel: each one is saved as a process at every step and can be
+resumed from **📂 Processes** in the sidebar. Human checkpoints are marked 🧑‍💼 throughout. An
+**Agent orchestration** panel shows what each AI agent is doing.
 
 ## Quick start
 
