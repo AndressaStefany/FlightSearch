@@ -1,0 +1,107 @@
+"""LLM adapter.
+
+Agents depend only on the ``LLMClient`` protocol, never on a vendor SDK, so the
+provider can be swapped (Gemini today, Ollama later) and tests can inject a fake.
+A client returns ``None`` when it cannot answer; every agent then falls back to
+its deterministic implementation.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Protocol
+
+from pydantic import BaseModel
+
+from .agent_log import AgentLog, AgentLogger
+
+REQUEST_TIMEOUT_MS = 30_000
+RETRY_PAUSE_SECONDS = 1.5
+COOLDOWN_SECONDS = 120  # after every model failed, skip the LLM instead of hanging the UI
+ERROR_PREVIEW_CHARS = 300
+
+
+@dataclass(frozen=True)
+class StructuredRequest[T: BaseModel]:
+    agent: str
+    system: str
+    prompt: str
+    schema: type[T]
+
+
+class LLMClient(Protocol):
+    def generate[T: BaseModel](self, request: StructuredRequest[T], log: AgentLog) -> T | None: ...
+
+
+class OfflineClient:
+    """Used when the LLM is disabled: always defers to the deterministic fallback."""
+
+    def generate[T: BaseModel](self, request: StructuredRequest[T], log: AgentLog) -> T | None:
+        log.agent(request.agent).info("LLM disabled - using deterministic fallback")
+        return None
+
+
+class GeminiClient:
+    """Google Gemini with JSON-schema output, model fallback and a cooldown breaker."""
+
+    def __init__(self, api_key: str, models: list[str]):
+        from google import genai
+        from google.genai import types
+
+        self._types = types
+        self._sdk = genai.Client(
+            api_key=api_key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS)
+        )
+        self._models = models
+        self._cooldown_until = 0.0
+
+    def generate[T: BaseModel](self, request: StructuredRequest[T], log: AgentLog) -> T | None:
+        logger = log.agent(request.agent)
+        if time.time() < self._cooldown_until:
+            logger.info("LLM in cooldown after a recent outage - using deterministic fallback")
+            return None
+        for model in self._models:
+            result = self._try_model(model, request, logger)
+            if result is not None:
+                return result
+            time.sleep(RETRY_PAUSE_SECONDS)
+        self._cooldown_until = time.time() + COOLDOWN_SECONDS
+        logger.warning(
+            "All Gemini models failed - using deterministic fallback",
+            f"LLM paused for {COOLDOWN_SECONDS}s",
+        )
+        return None
+
+    def _try_model[T: BaseModel](
+        self, model: str, request: StructuredRequest[T], logger: AgentLogger
+    ) -> T | None:
+        logger.emit("llm", f"Calling {model}", f"{len(request.prompt):,} chars of input")
+        try:
+            response = self._sdk.models.generate_content(
+                model=model, contents=request.prompt, config=self._config(request)
+            )
+            return response.parsed or request.schema.model_validate_json(response.text)
+        # Boundary with a remote service: HTTP errors, timeouts and invalid JSON all mean
+        # "try the next model". The error is recorded, not swallowed.
+        except Exception as exc:
+            logger.warning(f"{model} failed: {type(exc).__name__}", str(exc)[:ERROR_PREVIEW_CHARS])
+            return None
+
+    def _config(self, request: StructuredRequest):
+        return self._types.GenerateContentConfig(
+            system_instruction=request.system,
+            response_mime_type="application/json",
+            response_schema=request.schema,
+            temperature=0.0,
+        )
+
+
+def gemini_configured(api_key: str | None) -> bool:
+    if not api_key:
+        return False
+    try:
+        from google import genai  # noqa: F401
+    except ImportError:
+        return False
+    return True

@@ -1,0 +1,52 @@
+digraph G {
+rankdir=TB; bgcolor="transparent"; node [style="filled,rounded", fontname="Helvetica", fontsize=10];
+edge [fontname="Helvetica", fontsize=9];
+ingest [label="0. Ingest RFP + Transit Table
+(data_loader)", shape=cylinder, fillcolor="#E5E7EB"];
+extract [label="1. Extraction Agent
+email → requirements (LLM + rules)", shape=box, fillcolor="#DCEBFF"];
+route [label="2. Routing Agent
+Dijkstra on flight network", shape=box, fillcolor="#DCEBFF"];
+review1 [label="Human checkpoint #1
+review requirements & routes", shape=hexagon, fillcolor="#FFE3B8"];
+pricereq [label="3. Pricing Agent
+draft pricing request e-mail", shape=box, fillcolor="#DCEBFF"];
+send1 [label="Human checkpoint #2
+approve & send to Pricing", shape=hexagon, fillcolor="#FFE3B8"];
+pricing [label="Pricing team (simulated)
+unstructured reply", shape=note, fillcolor="#F3E8FF"];
+parse [label="4. Pricing Agent
+parse reply → USD/ton", shape=box, fillcolor="#DCEBFF"];
+review2 [label="Human checkpoint #3
+review / fill prices", shape=hexagon, fillcolor="#FFE3B8"];
+quote [label="5. Comms Agent
+compose quote e-mail", shape=box, fillcolor="#DCEBFF"];
+send2 [label="Human checkpoint #4
+approve & send quote", shape=hexagon, fillcolor="#FFE3B8"];
+customer [label="Shipper reply
+(simulated or pasted)", shape=note, fillcolor="#F3E8FF"];
+classify [label="6. Comms Agent
+classify intent", shape=box, fillcolor="#DCEBFF"];
+confirm [label="Human checkpoint #5
+confirm outcome", shape=hexagon, fillcolor="#FFE3B8"];
+kickoff [label="Schedule kick-off
+(.ics invite)", shape=cylinder, fillcolor="#E5E7EB"];
+db [label="Log proposal
+(SQLite)", shape=cylinder, fillcolor="#E5E7EB"];
+ingest -> extract;
+extract -> route;
+route -> review1;
+review1 -> pricereq;
+pricereq -> send1;
+send1 -> pricing;
+pricing -> parse;
+parse -> review2;
+review2 -> quote;
+quote -> send2;
+send2 -> customer;
+customer -> classify;
+classify -> confirm;
+confirm -> kickoff [label="accepted", style=dashed];
+confirm -> db [label="accepted", style=dashed];
+confirm -> review2 [label="changes requested", style=dashed];
+}

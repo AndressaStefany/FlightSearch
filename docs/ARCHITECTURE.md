@@ -1,0 +1,271 @@
+# Air Freight RFP Copilot — Technical Documentation
+
+An AI-assisted Streamlit app that helps an air-freight carrier's **RFP Response Team** turn a shipper's
+Request for Proposal into a priced, routed proposal. It also coordinates the Pricing team, sends the
+quote, and handles the hand-off once the shipper accepts.
+
+---
+
+## 1. Problem summary
+
+| Input | Content |
+|---|---|
+| **Shipper RFP** (sheet `Shipper RFP`) | One row per lane: origin, destination, tons, max transit days, free-text email with special requirements |
+| **Transit Table** (sheet `Transit Table`) | One row per flight the carrier operates: origin, destination, transit days, special services available on that flight |
+
+| Output (per lane) | How it is produced |
+|---|---|
+| Route (sequence of airports) | Shortest path on the flight network (NetworkX / Dijkstra) |
+| Fulfilled vs. **not** fulfilled requirements | A service counts only if it is available on **every leg** |
+| Recommended price per ton | Requested from the Pricing team by email, then parsed from their unstructured reply |
+
+Then: email the quote → if the shipper accepts → **schedule a kick-off meeting** and **log the
+proposal in SQL**.
+
+---
+
+## 2. Solution pipeline
+
+```mermaid
+flowchart TD
+    classDef ai fill:#DCEBFF,stroke:#3B6FD8,color:#0B1F44
+    classDef human fill:#FFE3B8,stroke:#D98A00,color:#3D2600
+    classDef ext fill:#F3E8FF,stroke:#8B5CF6,color:#2E1065
+    classDef sys fill:#E5E7EB,stroke:#6B7280,color:#111827
+
+    A[(RFP workbook<br/>Shipper RFP + Transit Table)]:::sys --> B[0 · Data Loader<br/>standardise columns, parse capabilities]:::sys
+    B --> C[1 · Extraction Agent<br/>email → requirements<br/>Gemini + rule-based cross-check]:::ai
+    C --> D[2 · Routing Agent<br/>constrained Dijkstra on flight graph<br/>fulfilled / unfulfilled / deadline]:::ai
+    D --> H1{{🧑‍💼 Checkpoint 1<br/>review requirements & routes<br/>edit · exclude · choose fastest}}:::human
+    H1 -- edits --> D
+    H1 --> E[3 · Pricing Agent<br/>draft pricing-request email]:::ai
+    E --> H2{{🧑‍💼 Checkpoint 2<br/>approve & send to Pricing}}:::human
+    H2 --> P[/Pricing team — simulated<br/>unstructured reply/]:::ext
+    P --> F[4 · Pricing Agent<br/>parse reply → USD/ton<br/>Gemini + regex fallback]:::ai
+    F --> H3{{🧑‍💼 Checkpoint 3<br/>review prices, fill missing}}:::human
+    H3 --> G[5 · Comms Agent<br/>compose quote email]:::ai
+    G --> H4{{🧑‍💼 Checkpoint 4<br/>approve & send quote}}:::human
+    H4 --> S[/Shipper reply<br/>simulated or pasted/]:::ext
+    S --> K[6 · Comms Agent<br/>classify intent]:::ai
+    K --> H5{{🧑‍💼 Checkpoint 5<br/>confirm outcome}}:::human
+    H5 -- accepted --> M[📅 Schedule kick-off<br/>.ics invite]:::sys
+    H5 -- accepted --> DB[(🗄️ SQLite<br/>proposal + lanes)]:::sys
+    H5 -- changes requested --> H3
+    H5 -- declined --> DB
+```
+
+Legend: **blue** = AI agent, **orange hexagon** = human checkpoint (the app stops and waits),
+**purple** = external party, **grey** = system action.
+
+The same diagram renders live in the app's **🗺️ Pipeline** tab. Completed steps turn green and the
+current step turns amber. A Graphviz version is in [`pipeline.dot`](pipeline.dot).
+
+### Interaction sequence
+
+```mermaid
+sequenceDiagram
+    actor U as RFP Team (human)
+    participant App as Orchestrator (Streamlit)
+    participant AI as AI Agents
+    participant PT as Pricing team (mock)
+    participant SH as Shipper
+    participant DB as SQLite
+
+    U->>App: Upload RFP / start analysis
+    App->>AI: Extract requirements, plan routes
+    AI-->>App: Lanes + flags
+    App-->>U: 🧑‍💼 Review lanes
+    U->>App: Approve
+    App->>AI: Draft pricing request
+    App-->>U: 🧑‍💼 Approve email
+    App->>PT: Pricing request email
+    PT-->>App: Unstructured reply
+    App->>AI: Parse prices
+    App-->>U: 🧑‍💼 Review prices
+    App->>AI: Compose quote
+    App-->>U: 🧑‍💼 Approve quote
+    App->>SH: Quote email
+    SH-->>App: Reply
+    App->>AI: Classify intent
+    App-->>U: 🧑‍💼 Confirm outcome
+    App->>DB: Log proposal + lanes + meeting
+    App->>SH: Kick-off invitation (.ics)
+```
+
+---
+
+## 3. Where a human is required
+
+| # | Checkpoint | Why a human is needed | What the user can do |
+|---|---|---|---|
+| 1 | Review requirements & routes | The LLM may misread an email. Some lanes have no compliant route, or the compliant route is too slow — a commercial trade-off. | Edit requirements (multiselect) and re-plan, exclude lanes, swap to the *fastest* route |
+| 2 | Send to Pricing | Emails leave the team | Edit the email body |
+| 3 | Review prices | The Pricing team may leave lanes unpriced ("will come back to you"), and parsing can be wrong | Edit or fill prices, exclude lanes. **Approval is blocked until every included lane has a price** |
+| 4 | Send quote | It is a commercial commitment | Edit the quote freely |
+| 5 | Confirm outcome | The intent classification must be confirmed before DB writes and invites | Override the intent; choose the kick-off date and time |
+
+Flags the AI raises (shown as 🚩 in the review table):
+
+* **Extraction disagreement:** the LLM and the keyword extractor returned different requirements.
+* **Requirement not available on every leg** of the best route.
+* **Transit time exceeds the shipper's maximum**, with the faster alternative shown.
+* **No route** between the airports in the network.
+* **Missing price** in the Pricing team's reply.
+
+---
+
+## 4. Agent orchestration panel
+
+Every agent receives an `AgentContext` (LLM client + `AgentLog`) and writes events (`start`, `tool`, `llm`, `warning`, `success`,
+`human`…). The right-hand panel streams them newest-first and shows what the pipeline is
+**waiting for**. Events are also saved to the `agent_events` table as an audit trail. Example:
+
+```
+14:59:56 🛠️ Routing Agent — Built flight network graph (20 airports, 100 flight legs)
+14:59:56 ⚠️ Routing Agent — Routing done: 45 lanes fully compliant, 55 need human review
+14:59:56 🧑‍💼 Orchestrator — Waiting for human review of requirements & routes
+```
+
+---
+
+## 5. Code structure
+
+```
+FlightSearch/
+├── app.py                  # entry point: wires sidebar, panel, tabs and workflow steps
+├── rfp_app/
+│   ├── config.py           # paths, Gemini models, mock pricing constants, mailbox identities
+│   ├── models.py           # value objects: RfpInfo, Email, Proposal, Meeting
+│   ├── agent_log.py        # AgentEvent / AgentLog / AgentLogger → orchestration panel + DB audit
+│   ├── llm.py              # LLMClient protocol, GeminiClient (fallback + cooldown), OfflineClient
+│   ├── context.py          # AgentContext = LLM client + log, injected into every agent
+│   ├── data_loader.py      # load_rfp(), load_transit(), valid_services()
+│   ├── extraction.py       # Agent 1: extract_requirements(), keyword_extract()
+│   ├── routing.py          # Agent 2: RouteNetwork, LaneRequest, plan_route(), plan_all_routes()
+│   ├── pricing.py          # Agent 3: compose_pricing_request(), mock_pricing_reply(), parse_pricing_reply()
+│   ├── emails.py           # Agent 4: compose_quote_email(), classify_customer_reply()
+│   ├── workflow.py         # pure pipeline logic: analyse_rfp(), human edits and overrides
+│   ├── scheduling.py       # next_business_slot(), build_kickoff_meeting(), to_ics()
+│   ├── database.py         # Database: SQLite schema + read/write helpers
+│   ├── diagram.py          # Graphviz DOT for pipeline + per-lane route
+│   └── ui/                 # Streamlit only
+│       ├── state.py        # Stage enum, session state, cached DB / Gemini client, mock mailbox
+│       ├── widgets.py      # human checkpoint banner, step expander, e-mail editor
+│       ├── sidebar.py      # RFP settings + LLM switch
+│       ├── panel.py        # agent orchestration panel + stepper
+│       ├── analysis_steps.py  # steps 1-2 (ingest, lane review)
+│       ├── pricing_steps.py   # steps 3-4 (pricing request, price review)
+│       ├── closing_steps.py   # steps 5-6 (quote, shipper reply, kick-off)
+│       └── tabs.py         # mailbox, database and pipeline tabs
+├── tests/                  # offline pytest suite (fake LLM): agents + workflow
+├── pyproject.toml          # Ruff + pytest configuration
+├── docs/ARCHITECTURE.md    # this file
+└── data/                   # input workbook (+ rfp_app.db created at runtime)
+```
+
+Dependencies point one way: `ui` → `workflow` → agents → `llm` / `agent_log` / `models`. Nothing
+outside `rfp_app/ui/` imports Streamlit, and nothing outside `llm.py` imports the Gemini SDK, so the
+core runs (and is tested) without a browser or network.
+
+### 5.1 `data_loader`
+* Renames columns to `origin, destination, tons, max_days, raw_email` and
+  `origin, destination, transit_days, raw_capabilities`.
+* Accepts decimal commas, upper-cases airport codes, and splits capabilities on `;`/`,` into a list.
+* Adds `lane_id` (1-based row number). Every other step joins on it.
+
+### 5.2 `extraction` — Agent 1
+* Sends **batches of 25 emails** per LLM call (100 lanes → 4 calls) with a Pydantic response
+  schema (`ExtractionBatch`).
+* `_to_canonical()` maps the LLM's wording onto the canonical service names and drops any invented
+  service.
+* `keyword_extract()` (regex keywords) **always runs**. It is the fallback when the LLM is
+  unavailable and a cross-check when it is not: a disagreement sets `needs_review=True`.
+* Output columns: `requested_reqs, rule_reqs, shipper_contact, extraction_source, needs_review, extraction_note`.
+
+### 5.3 `routing` — Agent 2
+* Builds a directed graph: airports are nodes, flights are edges weighted by `transit_days`, and each
+  edge carries its `services`.
+* For the requested set *R*, it tries subsets from largest to smallest. For each subset it runs
+  Dijkstra on the sub-graph of legs offering that subset, and stops at the first size that yields any
+  path. Candidates are ranked by **(#requirements fulfilled, on time, fewer days)**. Sub-graphs are
+  cached (`lru_cache`), and with at most 5 services this is at most 32 searches per lane.
+* Always computes the **fastest unconstrained route** (`alt_route`) so a human can trade compliance
+  for speed.
+* Output columns: `route, path, legs, num_legs, total_days, within_deadline, fulfilled_requirements,
+  unfulfilled_requirements, requires_human_review, routing_note, alt_*`.
+
+> Fixes compared with the exploratory notebook: the notebook fell back straight to the unconstrained
+> shortest path when no fully compliant route existed. The new search maximises the number of
+> requirements fulfilled. The notebook's `extract_requirements` also raised on the first
+> `ServerError` instead of trying the next model.
+
+### 5.4 `pricing` — Agent 3
+* `compose_pricing_request()` writes one line per lane: route, days, legs, services we *can*
+  provide, and services we can't.
+* `mock_pricing_reply()` **simulates the Pricing team**. It uses a cost-plus `reference_price()`
+  (base + per-day + per-connection + service surcharges − volume discount) with ±8% noise. The
+  reply mixes formats (`$1,950 per ton`, `USD 1950/t`, `1.95k/ton`, `$1.95/kg`,
+  `1,950 dollars a tonne`) and randomly leaves ~4% of lanes unpriced, so the parser and the human
+  checkpoint are exercised.
+* `parse_pricing_reply()` asks the LLM to return USD per **ton**, converting $/kg and "k". A regex
+  parser runs alongside as a fallback and cross-check (a mismatch is written to `pricing_note`).
+
+### 5.5 `emails` — Agent 4
+* `compose_quote_email()` writes, per lane: route, transit time compared with the maximum, fulfilled
+  and **not** fulfilled services, price per ton, and lane total. It adds a grand total and explicit
+  wording for lanes that can't be served.
+* `classify_customer_reply()` sorts a reply into `accepted | changes_requested | declined | unclear`,
+  using the LLM with a keyword fallback.
+
+### 5.6 `scheduling` and `database`
+* The kick-off defaults to **3 business days ahead at 10:00** for 45 minutes, and the user can change
+  it. `to_ics()` produces a standard iCalendar invite to download.
+* SQLite tables:
+
+| Table | Key columns |
+|---|---|
+| `proposals` | id, rfp_name, shipper, status (`ACCEPTED`/`DECLINED`), num_lanes, total_tons, total_value_usd, quote_body |
+| `proposal_lanes` | proposal_id → lane_id, origin, destination, tons, route, total_days, within_deadline, requested/fulfilled/unfulfilled (JSON), price_per_ton_usd, lane_value_usd |
+| `meetings` | proposal_id, title, start, end, attendees, agenda |
+| `emails` | direction (OUTBOUND/INBOUND), sender, recipient, subject, body |
+| `agent_events` | agent, kind, message, detail, created_at |
+
+### 5.7 `llm`, `context` and `workflow`
+* Agents depend on the `LLMClient` protocol (`generate(request, log) -> parsed | None`), never on
+  a vendor SDK. `GeminiClient` calls Gemini with a Pydantic `response_schema` and `temperature=0`,
+  tries each model in `GEMINI_MODELS` with a 30 s timeout, and after a total failure pauses LLM calls
+  for 120 s (a circuit breaker). `OfflineClient` always returns `None`. Adding another provider
+  (e.g. Ollama) means writing one more class with the same `generate` method.
+* `AgentContext(llm, log)` is built once in `app.py` and passed to every agent; tests pass a fake
+  LLM instead of patching modules.
+* `workflow.py` holds the pipeline logic the UI triggers (analysis, re-planning, fastest-route
+  overrides, applying edited requirements and prices) as pure DataFrame-in/DataFrame-out functions.
+
+---
+
+## 6. Running
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+echo "GEMINI_API_KEY=..." > .env        # optional – without it the app runs on rules/regex
+streamlit run app.py
+pytest -q                               # offline tests
+ruff format . && ruff check .           # formatter + linter (clean-code rules, see pyproject.toml)
+```
+
+Environment variables: `GEMINI_API_KEY`, `GEMINI_MODELS` (comma-separated fallback list),
+`RFP_DB_PATH` (default `data/rfp_app.db`).
+
+---
+
+## 7. Assumptions & limitations
+
+* **Emails are mocked.** Nothing is sent; every message is stored in the `emails` table and shown in
+  the Mailbox tab. Real delivery would replace `send_email()` in `rfp_app/ui/state.py` with SMTP, Gmail or Graph.
+* **The Pricing team is simulated** by `mock_pricing_reply()`. A real reply can be pasted into the
+  Step 4 text area and re-parsed.
+* The whole sheet is treated as **one RFP from one shipper** (the emails are signed "Maya").
+* Routing minimises **transit days**, not cost, and ignores connection or dwell times and capacity.
+* Only accepted and declined proposals are saved to `proposals`. "Changes requested" loops back to
+  price review.

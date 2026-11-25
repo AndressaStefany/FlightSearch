@@ -1,0 +1,198 @@
+"""Steps 1-2: ingest & analyse the RFP, then human review of lanes and routes."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+from .. import data_loader, diagram, pricing, workflow
+from ..context import AgentContext
+from .state import Stage, editor_key, goto, is_active, orchestrator, rfp_info
+from .widgets import human_checkpoint, step_expander
+
+PREVIEW_HEIGHT = 220
+EDITOR_HEIGHT = 420
+EDITABLE_LANE_COLUMNS = ("include", "requested_reqs", "use_fastest")
+LANE_COLUMNS = [
+    "flag", "include", "lane_id", "origin", "destination", "tons", "max_days", "requested_reqs",
+    "route", "total_days", "within_deadline", "fulfilled_requirements", "unfulfilled_requirements",
+    "use_fastest", "alt_route", "alt_days", "notes", "raw_email", "extraction_source",
+]  # fmt: skip
+FLAG = "🚩"
+REVIEW_INSTRUCTIONS = (
+    "Check the AI's work. You can **edit requested requirements**, **exclude lanes** from the "
+    "quote, or tick **Use fastest** to trade requirement compliance for speed when a compliant "
+    f"route is too slow. Rows flagged {FLAG} need your attention (extraction disagreement, "
+    "missing services, deadline breach)."
+)
+
+
+# ---- Step 1 ---------------------------------------------------------------- #
+def step_ingest(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
+    with step_expander(Stage.INGEST, "Ingest the RFP & run the AI analysis"):
+        _dataset_overview(rfp, transit)
+        if is_active(Stage.INGEST):
+            _analysis_trigger(rfp, transit, ctx)
+
+
+def _analysis_trigger(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
+    lane_count = st.slider(
+        "Lanes to process", 1, len(rfp), len(rfp), help="Use fewer lanes for a faster demo"
+    )
+    st.badge("Human trigger", icon="🧑‍💼", color="orange")
+    if st.button("🚀 Run AI analysis (extract requirements + plan routes)", type="primary"):
+        with st.spinner("Agents working…"):
+            _run_analysis(rfp.head(lane_count), transit, ctx)
+        st.rerun()
+
+
+def _dataset_overview(rfp: pd.DataFrame, transit: pd.DataFrame) -> None:
+    lanes_col, tons_col, legs_col, airports_col = st.columns(4)
+    lanes_col.metric("Lanes in RFP", len(rfp))
+    tons_col.metric("Total tons", f"{rfp['tons'].sum():,.0f}")
+    legs_col.metric("Flight legs operated", len(transit))
+    airports_col.metric("Airports", len(set(transit.origin) | set(transit.destination)))
+    rfp_tab, transit_tab = st.tabs(["Shipper RFP", "Transit Table"])
+    rfp_tab.dataframe(rfp, hide_index=True, height=PREVIEW_HEIGHT)
+    transit_tab.dataframe(
+        transit.drop(columns=["raw_capabilities"]), hide_index=True, height=PREVIEW_HEIGHT
+    )
+
+
+def _run_analysis(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
+    orchestrator().start(f"New RFP received: {len(rfp)} lanes")
+    lanes = workflow.analyse_rfp(rfp, transit, ctx)
+    if not st.session_state.get("shipper_name"):
+        st.session_state.shipper_name = workflow.dominant_contact(lanes)
+    st.session_state.lanes = lanes
+    orchestrator().human("Waiting for human review of requirements & routes")
+    goto(Stage.REVIEW_LANES)
+
+
+# ---- Step 2 ---------------------------------------------------------------- #
+def step_review_lanes(transit: pd.DataFrame, ctx: AgentContext) -> None:
+    lanes = st.session_state.lanes
+    active = is_active(Stage.REVIEW_LANES)
+    with step_expander(Stage.REVIEW_LANES, "Review requirements & routes"):
+        _lane_metrics(lanes)
+        view = _review_view(lanes)
+        if active:
+            human_checkpoint(REVIEW_INSTRUCTIONS)
+            view = _flag_filter(view)
+        edited = _lanes_editor(view, transit)
+        _route_inspector(lanes)
+        if active:
+            _lane_review_actions(edited, transit, ctx)
+
+
+def _lane_metrics(lanes: pd.DataFrame) -> None:
+    total_col, ok_col, flagged_col, unrouted_col = st.columns(4)
+    total_col.metric("Lanes", len(lanes))
+    ok_col.metric("Fully compliant", int((~lanes["requires_human_review"]).sum()))
+    flagged_col.metric("Flagged for review", int(lanes["requires_human_review"].sum()))
+    unrouted_col.metric("No route", int((lanes["num_legs"] == 0).sum()))
+
+
+def _review_view(lanes: pd.DataFrame) -> pd.DataFrame:
+    flagged = lanes["requires_human_review"] | lanes["needs_review"]
+    return lanes.assign(
+        flag=np.where(flagged, FLAG, ""),
+        notes=(lanes["extraction_note"] + " " + lanes["routing_note"]).str.strip(),
+    )
+
+
+def _flag_filter(view: pd.DataFrame) -> pd.DataFrame:
+    only_flagged = st.toggle("Show only flagged lanes", value=False)
+    return view[view["flag"] == FLAG] if only_flagged else view
+
+
+def _lanes_editor(view: pd.DataFrame, transit: pd.DataFrame) -> pd.DataFrame:
+    read_only = [column for column in LANE_COLUMNS if column not in EDITABLE_LANE_COLUMNS]
+    return st.data_editor(
+        view[LANE_COLUMNS],
+        key=editor_key("lanes_editor"),
+        hide_index=True,
+        disabled=read_only if is_active(Stage.REVIEW_LANES) else True,
+        height=EDITOR_HEIGHT,
+        column_config=_lane_column_config(data_loader.valid_services(transit)),
+    )
+
+
+def _lane_column_config(services: list[str]) -> dict:
+    days = st.column_config.NumberColumn
+    return {
+        "flag": st.column_config.TextColumn("", width=30),
+        "include": st.column_config.CheckboxColumn(
+            "Include", help="Include this lane in the quote"
+        ),
+        "requested_reqs": st.column_config.MultiselectColumn(
+            "Requested (editable)", options=services, width="large"
+        ),
+        "fulfilled_requirements": st.column_config.ListColumn("Fulfilled"),
+        "unfulfilled_requirements": st.column_config.ListColumn("NOT fulfilled"),
+        "within_deadline": st.column_config.CheckboxColumn("On time"),
+        "total_days": days("Days", format="%.0f"),
+        "max_days": days("Max days", format="%.0f"),
+        "use_fastest": st.column_config.CheckboxColumn(
+            "Use fastest", help="Swap to the faster alternative route"
+        ),
+        "alt_route": "Faster alternative",
+        "alt_days": days("Alt days", format="%.0f"),
+        "raw_email": st.column_config.TextColumn("Shipper email", width="large"),
+    }
+
+
+def _route_inspector(lanes: pd.DataFrame) -> None:
+    with st.popover("🗺️ Inspect a route"):
+        by_id = lanes.set_index("lane_id")
+        lane_id = st.selectbox(
+            "Lane", by_id.index, format_func=lambda i: f"Lane {i}: {by_id.at[i, 'route']}"
+        )
+        lane = by_id.loc[lane_id]
+        if not lane["legs"]:
+            st.error("No route in the network for this lane.")
+            return
+        st.graphviz_chart(diagram.route_dot(lane["legs"], list(lane["requested_reqs"])))
+        st.dataframe(pd.DataFrame(lane["legs"]), hide_index=True)
+
+
+def _lane_review_actions(edited: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
+    lanes = st.session_state.lanes
+    reviewed = workflow.apply_lane_edits(lanes, edited)
+    changed = workflow.changed_requirement_ids(lanes, edited)
+    replan_col, approve_col = st.columns(2)
+    if replan_col.button(
+        f"🔁 Re-plan routes ({len(changed)} requirement edits)", disabled=not changed
+    ):
+        orchestrator().human(f"Human edited requirements on lanes {changed}")
+        st.session_state.lanes = workflow.replan(reviewed, transit, ctx.log)
+        st.session_state.editor_version += 1
+        st.rerun()
+    approve_help = "Re-plan first if you edited requirements" if changed else None
+    if approve_col.button(
+        "✅ Approve lanes & draft pricing request",
+        type="primary",
+        disabled=bool(changed),
+        help=approve_help,
+    ):
+        _approve_lanes(reviewed, ctx)
+
+
+def _approve_lanes(reviewed: pd.DataFrame, ctx: AgentContext) -> None:
+    overrides = int(reviewed["use_fastest"].sum())
+    lanes = workflow.apply_fastest_overrides(reviewed)
+    excluded = lanes.loc[~lanes["include"], "lane_id"].tolist()
+    orchestrator().human(
+        "Human approved lanes",
+        f"{len(excluded)} excluded {excluded}; {overrides} fastest-route overrides",
+    )
+    st.session_state.lanes = lanes
+    quote_lanes = workflow.included(lanes)
+    st.session_state.pricing_request = pricing.compose_pricing_request(quote_lanes, rfp_info())
+    ctx.log.agent(pricing.AGENT).tool(
+        f"Drafted pricing request e-mail for {len(quote_lanes)} lanes"
+    )
+    orchestrator().human("Waiting for human approval to e-mail the Pricing team")
+    goto(Stage.PRICING_REQUEST)
+    st.rerun()
