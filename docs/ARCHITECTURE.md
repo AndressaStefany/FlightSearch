@@ -72,7 +72,7 @@ sequenceDiagram
     participant DB as SQLite
 
     U->>App: Upload RFP / start analysis
-    App->>AI: Extract requirements, plan routes
+    App->>AI: Extract requirements (LLM), plan routes (Dijkstra)
     AI-->>App: Lanes + flags
     App-->>U: 🧑‍💼 Review lanes
     U->>App: Approve
@@ -137,7 +137,7 @@ FlightSearch/
 │   ├── config.py           # paths, Gemini models, mock pricing constants, mailbox identities
 │   ├── models.py           # value objects: RfpInfo, Email, Proposal, Meeting
 │   ├── agent_log.py        # AgentEvent / AgentLog / AgentLogger → orchestration panel + DB audit
-│   ├── llm.py              # LLMClient protocol, GeminiClient (fallback + cooldown), OfflineClient
+│   ├── llm.py              # LLMClient protocol, GeminiClient (retry + fallback + cooldown), OfflineClient
 │   ├── context.py          # AgentContext = LLM client + log, injected into every agent
 │   ├── data_loader.py      # load_rfp(), load_transit(), valid_services()
 │   ├── extraction.py       # Agent 1: extract_requirements(), keyword_extract()
@@ -234,25 +234,46 @@ core runs (and is tested) without a browser or network.
 * Agents depend on the `LLMClient` protocol (`generate(request, log) -> parsed | None`), never on
   a vendor SDK. `GeminiClient` calls Gemini with a Pydantic `response_schema` and `temperature=0`,
   tries each model in `GEMINI_MODELS` with a 30 s timeout, and after a total failure pauses LLM calls
-  for 120 s (a circuit breaker). `OfflineClient` always returns `None`. Adding another provider
+  for 120 s (a circuit breaker). When a model reports it is busy (HTTP 429/500/503/504) the same
+  model is retried up to 3 times with exponential backoff (2 s, 4 s); other errors (e.g. 404,
+  invalid JSON) skip straight to the next model. `OfflineClient` always returns `None`. Adding another provider
   (e.g. Ollama) means writing one more class with the same `generate` method.
 * `AgentContext(llm, log)` is built once in `app.py` and passed to every agent; tests pass a fake
   LLM instead of patching modules.
 * `workflow.py` holds the pipeline logic the UI triggers (analysis, re-planning, fastest-route
   overrides, applying edited requirements and prices) as pure DataFrame-in/DataFrame-out functions.
 
+### 5.8 Clean-code principles in the code
+The rules of the `clean-code` skill (`.claude/skills/clean-code/`) and where each one shows up:
+
+| Principle | Where it is applied |
+|---|---|
+| Dispatch table (polymorphism over switch) | `_confirm_outcome()` in `ui/closing_steps.py` maps each outcome to its controls in a dict instead of an `if`/`elif` chain |
+| Dependency inversion / separate construction from use | Agents depend on the `LLMClient` protocol; `AgentContext` is built once in `app.py` (`main()`) and injected, so tests pass a `FakeLLM` |
+| Wrap third-party code behind thin adapters | `GeminiClient` in `llm.py` is the only code that imports the Google SDK; Streamlit is confined to `app.py` and `rfp_app/ui/` |
+| Expected failures as values / never swallow errors | `GeminiClient._attempt()` returns the exception so `_try_model()` decides between retrying and moving on; every failure is logged to the orchestration panel |
+| Pure core, I/O at the edges | `workflow.py` and the agents are DataFrame-in/DataFrame-out; session state, widgets and the database live at the edges (`ui/`, `database.py`) |
+| No boolean flag arguments | The LLM on/off switch is a choice of `LLMClient` (`GeminiClient` or `OfflineClient`), not a `use_llm=True` argument |
+| DRY | Every table insert goes through one `_insert()` helper in `database.py`; the quote total comes from `pricing.total_value()` for the UI, the e-mail and the database |
+| YAGNI | Unused code such as a proposal status updater was removed rather than kept "just in case" |
+| No magic numbers | Named constants (`ATTEMPTS_PER_MODEL`, `COOLDOWN_SECONDS`, `MOCK_PRICE_NOISE`, the `Stage` enum) |
+| Formatter and linter | Ruff, configured in `pyproject.toml` with the skill's rule set and limits (max 3 arguments, 20 statements, complexity 10) |
+
 ---
 
 ## 6. Running
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-echo "GEMINI_API_KEY=..." > .env        # optional – without it the app runs on rules/regex
-streamlit run app.py
-pytest -q                               # offline tests
-ruff format . && ruff check .           # formatter + linter (clean-code rules, see pyproject.toml)
+uv sync                                       # install the versions pinned in uv.lock
+echo "GEMINI_API_KEY=..." > .env              # optional – without it the app runs on rules/regex
+uv run streamlit run app.py
+uv run pytest -q                              # offline tests
+uv run ruff format . && uv run ruff check .   # formatter + linter (clean-code rules, see pyproject.toml)
 ```
+
+Dependencies are declared once in `pyproject.toml` and locked in `uv.lock`. Without uv, use
+`pip install -r requirements.txt` in a virtual environment: that file is exported from `uv.lock`
+(see the README) and is never edited by hand.
 
 Environment variables: `GEMINI_API_KEY`, `GEMINI_MODELS` (comma-separated fallback list),
 `RFP_DB_PATH` (default `data/rfp_app.db`).

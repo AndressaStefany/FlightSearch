@@ -10,19 +10,46 @@ agent is doing.
 
 ## Quick start
 
+Requires Python 3.12 or newer. An optional Gemini key enables the LLM; without one the app uses
+rule-based fallbacks:
+
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-echo "GEMINI_API_KEY=your-key" > .env   # optional: without a key the app uses rule-based fallbacks
-streamlit run app.py
+echo "GEMINI_API_KEY=your-key" > .env
 ```
 
-Run the tests with `pytest -q`; they work offline because the LLM is replaced by a fake.
-Format and lint with `ruff format . && ruff check .` (rules configured in `pyproject.toml`).
+### Option 1: uv (recommended)
+
+[uv](https://docs.astral.sh/uv/) installs the exact versions pinned in `uv.lock`.
+
+```bash
+uv sync                        # create .venv and install app + dev dependencies
+uv run streamlit run app.py    # start the app
+uv run pytest -q               # tests (offline: the LLM is replaced by a fake)
+uv run ruff format . && uv run ruff check .   # formatter + linter (rules in pyproject.toml)
+```
+
+Add a dependency with `uv add <package>` (or `uv add --dev <package>` for tooling), then refresh the
+pip file below with:
+
+```bash
+uv export --format requirements-txt --no-hashes --all-groups --no-emit-project -o requirements.txt
+```
+
+### Option 2: pip (without uv)
+
+`requirements.txt` is generated from `uv.lock`, so it pins the same versions (app and dev tools).
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate   # on Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run app.py
+pytest -q
+ruff format . && ruff check .
+```
 
 ## Workflow
 
-1. **Ingest and analyse.** Load `data/Air_Freight_RFP_Mock_Data.xlsx` (or upload your own). The AI extracts requirements and plans routes.
+1. **Ingest and analyse.** Load `data/Air_Freight_RFP_Mock_Data.xlsx` (or upload your own). The AI extracts requirements; a graph search (Dijkstra) plans routes.
 2. 🧑‍💼 **Review lanes.** Fix requirements, exclude lanes, or choose the fastest route over full compliance.
 3. 🧑‍💼 **Pricing request.** Approve the email. A simulated Pricing team replies in free text.
 4. 🧑‍💼 **Review prices.** The AI parses the reply. You fill in prices it couldn't find.

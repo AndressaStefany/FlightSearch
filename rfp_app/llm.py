@@ -18,6 +18,9 @@ from .agent_log import AgentLog, AgentLogger
 
 REQUEST_TIMEOUT_MS = 30_000
 RETRY_PAUSE_SECONDS = 1.5
+ATTEMPTS_PER_MODEL = 3
+BACKOFF_BASE_SECONDS = 2.0  # waits 2 s, then 4 s, before re-calling a busy model
+TRANSIENT_STATUS_CODES = frozenset({429, 500, 503, 504})  # busy / rate-limited, worth retrying
 COOLDOWN_SECONDS = 120  # after every model failed, skip the LLM instead of hanging the UI
 ERROR_PREVIEW_CHARS = 300
 
@@ -43,13 +46,14 @@ class OfflineClient:
 
 
 class GeminiClient:
-    """Google Gemini with JSON-schema output, model fallback and a cooldown breaker."""
+    """Google Gemini with JSON-schema output, same-model retry, model fallback and a cooldown."""
 
     def __init__(self, api_key: str, models: list[str]):
         from google import genai
-        from google.genai import types
+        from google.genai import errors, types
 
         self._types = types
+        self._api_error = errors.APIError
         self._sdk = genai.Client(
             api_key=api_key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS)
         )
@@ -76,17 +80,38 @@ class GeminiClient:
     def _try_model[T: BaseModel](
         self, model: str, request: StructuredRequest[T], logger: AgentLogger
     ) -> T | None:
+        """Re-call the same model with exponential backoff while it reports being busy."""
+        for attempt in range(1, ATTEMPTS_PER_MODEL + 1):
+            outcome = self._attempt(model, request, logger)
+            if not isinstance(outcome, Exception):
+                return outcome
+            if not self._is_transient(outcome) or attempt == ATTEMPTS_PER_MODEL:
+                return None
+            delay = BACKOFF_BASE_SECONDS * 2 ** (attempt - 1)
+            logger.info(
+                f"{model} is busy - retrying in {delay:g}s",
+                f"attempt {attempt + 1} of {ATTEMPTS_PER_MODEL}",
+            )
+            time.sleep(delay)
+        return None
+
+    def _attempt[T: BaseModel](
+        self, model: str, request: StructuredRequest[T], logger: AgentLogger
+    ) -> T | Exception:
         logger.emit("llm", f"Calling {model}", f"{len(request.prompt):,} chars of input")
         try:
             response = self._sdk.models.generate_content(
                 model=model, contents=request.prompt, config=self._config(request)
             )
             return response.parsed or request.schema.model_validate_json(response.text)
-        # Boundary with a remote service: HTTP errors, timeouts and invalid JSON all mean
-        # "try the next model". The error is recorded, not swallowed.
+        # Boundary with a remote service: HTTP errors, timeouts and invalid JSON come back as a
+        # value so the caller decides between retrying and moving on. Recorded, not swallowed.
         except Exception as exc:
             logger.warning(f"{model} failed: {type(exc).__name__}", str(exc)[:ERROR_PREVIEW_CHARS])
-            return None
+            return exc
+
+    def _is_transient(self, error: Exception) -> bool:
+        return isinstance(error, self._api_error) and error.code in TRANSIENT_STATUS_CODES
 
     def _config(self, request: StructuredRequest):
         return self._types.GenerateContentConfig(
