@@ -49,7 +49,7 @@ class ProcessRecord:
     rfp_name: str
     stage: int
     state: str
-    source_file: bytes | None = None  # uploaded workbook; None means the bundled mock data
+    source_file: bytes | None = None  # shipper RFP workbook (uploaded or mock)
 
 
 class ProcessSummary(NamedTuple):

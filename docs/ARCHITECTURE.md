@@ -10,8 +10,8 @@ quote, and handles the hand-off once the shipper accepts.
 
 | Input | Content |
 |---|---|
-| **Shipper RFP** (sheet `Shipper RFP`) | One row per lane: origin, destination, tons, max transit days, free-text email with special requirements |
-| **Transit Table** (sheet `Transit Table`) | One row per flight the carrier operates: origin, destination, transit days, special services available on that flight |
+| **Shipper RFP** (sheet `Shipper RFP`, uploaded per process) | One row per lane: origin, destination, tons, max transit days, free-text email with special requirements |
+| **Transit Table** (sheet `Transit Table`, configured once) | One row per flight the carrier operates: origin, destination, transit days, special services available on that flight |
 
 | Output (per lane) | How it is produced |
 |---|---|
@@ -33,7 +33,7 @@ flowchart TD
     classDef ext fill:#F3E8FF,stroke:#8B5CF6,color:#2E1065
     classDef sys fill:#E5E7EB,stroke:#6B7280,color:#111827
 
-    A[(RFP workbook<br/>Shipper RFP + Transit Table)]:::sys --> B[0 · Data Loader<br/>standardise columns, parse capabilities]:::sys
+    A[(Shipper RFP upload<br/>+ configured Transit Table)]:::sys --> B[0 · Data Loader<br/>standardise columns, parse capabilities]:::sys
     B --> C[1 · Extraction Agent<br/>email → requirements<br/>Gemini + rule-based cross-check]:::ai
     C --> D[2 · Routing Agent<br/>constrained Dijkstra on flight graph<br/>fulfilled / unfulfilled / deadline]:::ai
     D --> H1{{🧑‍💼 Checkpoint 1<br/>review requirements & routes<br/>edit · exclude · choose fastest}}:::human
@@ -169,6 +169,11 @@ outside `rfp_app/ui/` imports Streamlit, and nothing outside `llm.py` imports th
 core runs (and is tested) without a browser or network.
 
 ### 5.1 `data_loader`
+* The two inputs come from different places. The **Transit Table** is the carrier's own network,
+  the same for every RFP, so it is read from the file in `RFP_TRANSIT_FILE` (default: the
+  `Transit Table` sheet of the mock workbook) and never uploaded. The **Shipper RFP** is the input
+  of each process: a new process starts empty, and step 1 takes an uploaded workbook with a
+  `Shipper RFP` sheet or, for demos, the mock RFP (**Use mock RFP** toggle, off by default).
 * Renames columns to `origin, destination, tons, max_days, raw_email` and
   `origin, destination, transit_days, raw_capabilities`.
 * Accepts decimal commas, upper-cases airport codes, and splits capabilities on `;`/`,` into a list.
@@ -230,7 +235,7 @@ core runs (and is tested) without a browser or network.
 | `meetings` | proposal_id, title, start, end, attendees, agenda |
 | `emails` | direction (OUTBOUND/INBOUND), sender, recipient, subject, body |
 | `agent_events` | agent, kind, message, detail, created_at |
-| `processes` | rfp_name, stage, state (JSON snapshot), source_file (uploaded workbook), updated_at |
+| `processes` | rfp_name, stage, state (JSON snapshot), source_file (shipper RFP workbook, uploaded or mock), created_at, updated_at |
 
 * **Parallel processes.** Each RFP is a *process*. It is saved to `processes` when the analysis
   starts and again at every stage change: `goto()` in `ui/state.py` is the only place the stage
@@ -238,7 +243,9 @@ core runs (and is tested) without a browser or network.
   DataFrame, e-mails, classification, meeting, agent events, RFP settings) into JSON and back, with
   one codec per key, and never uses pickle. The sidebar lists the processes that are not done yet
   (**📂 Processes**). Picking one saves the current process and restores the chosen one, including
-  its orchestration log and uploaded workbook; **➕ New RFP** starts an empty one.
+  its orchestration log and shipper RFP workbook; **➕ New RFP** starts an empty one. The
+  `processes` table is also browsable in the Database tab (id, RFP name, stage, dates), without the
+  JSON snapshot and the workbook.
 
 ### 5.7 `llm`, `context` and `workflow`
 * Agents depend on the `LLMClient` protocol (`generate(request, log) -> parsed | None`), never on
@@ -286,7 +293,8 @@ Dependencies are declared once in `pyproject.toml` and locked in `uv.lock`. With
 (see the README) and is never edited by hand.
 
 Environment variables: `GEMINI_API_KEY`, `GEMINI_MODELS` (comma-separated fallback list),
-`RFP_DB_PATH` (default `data/rfp_app.db`).
+`RFP_DB_PATH` (default `data/rfp_app.db`), `RFP_TRANSIT_FILE` (the carrier's Transit Table workbook,
+default `data/Air_Freight_RFP_Mock_Data.xlsx`).
 
 ---
 
@@ -316,3 +324,6 @@ Environment variables: `GEMINI_API_KEY`, `GEMINI_MODELS` (comma-separated fallba
 * **Real inbox.** The Pricing reply is simulated and arrives at once. With real e-mail, a small job
   polling the inbox (or a mail-server webhook) would match each reply to its process and move it
   from *Pricing request* to *Review prices*. The sidebar already shows the stage each process is waiting at.
+* **Transit Table from the operations system.** The flight network is a configured file today
+  (`RFP_TRANSIT_FILE`). In production it would be read from the carrier's network/schedule system,
+  so every RFP is routed on the current flights without anyone maintaining a spreadsheet.

@@ -57,3 +57,11 @@ def test_open_processes_exclude_finished_ones_newest_first(db):
 def test_loading_an_unknown_process_is_an_error(db):
     with pytest.raises(ValueError, match="No saved process"):
         db.load_process(42)
+
+
+def test_browsing_processes_hides_the_snapshot_and_workbook(db):
+    db.save_process(ProcessRecord(None, "RFP A", 2, '{"big": "json"}', b"xlsx-bytes"))
+
+    rows = db.read_table("processes")
+
+    assert list(rows.columns) == ["id", "rfp_name", "stage", "created_at", "updated_at"]

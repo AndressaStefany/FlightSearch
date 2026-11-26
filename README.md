@@ -50,7 +50,7 @@ ruff format . && ruff check .
 
 ## Workflow
 
-1. **Ingest and analyse.** Load `data/Air_Freight_RFP_Mock_Data.xlsx` (or upload your own). The AI extracts requirements; a graph search (Dijkstra) plans routes.
+1. **Ingest and analyse.** A new process starts empty: upload the shipper's RFP (a workbook with a `Shipper RFP` sheet) or switch on **Use mock RFP**. The carrier's Transit Table is configured once (`RFP_TRANSIT_FILE`, default: the mock workbook). The AI extracts requirements; a graph search (Dijkstra) plans routes.
 2. 🧑‍💼 **Review lanes.** Fix requirements, exclude lanes, or choose the fastest route over full compliance.
 3. 🧑‍💼 **Pricing request.** Approve the email. A simulated Pricing team replies in free text.
 4. 🧑‍💼 **Review prices.** The AI parses the reply. You fill in prices it couldn't find.

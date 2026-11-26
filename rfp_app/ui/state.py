@@ -60,7 +60,7 @@ DEFAULTS = {
     "meeting": None,
     "outcome": None,
     "process_id": None,  # set once the process is first saved
-    "source_file": None,  # uploaded workbook bytes; None = bundled mock data
+    "source_file": None,  # shipper RFP workbook bytes (uploaded or mock); None = not loaded yet
 }
 NOT_IN_SNAPSHOT = {"editor_version", "process_id", "source_file"}  # widget keys / own DB columns
 RFP_KEYS = ["rfp_name", "shipper_name", "shipper_email"]
@@ -77,11 +77,17 @@ def gemini_client() -> GeminiClient:
 
 
 @st.cache_data
-def load_data(file_bytes: bytes | None) -> tuple[pd.DataFrame, pd.DataFrame]:
-    def source():
-        return config.DEFAULT_RFP_FILE if file_bytes is None else io.BytesIO(file_bytes)
+def load_transit_table() -> pd.DataFrame:
+    return data_loader.load_transit()
 
-    return data_loader.load_rfp(source()), data_loader.load_transit(source())
+
+@st.cache_data
+def load_shipper_rfp(file_bytes: bytes) -> pd.DataFrame:
+    return data_loader.load_rfp(io.BytesIO(file_bytes))
+
+
+def mock_rfp_bytes() -> bytes:
+    return config.MOCK_RFP_FILE.read_bytes()
 
 
 def init_state() -> None:

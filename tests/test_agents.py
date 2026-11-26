@@ -1,8 +1,9 @@
 """Agent behaviour, fully offline."""
 
+import pandas as pd
 import pytest
 
-from rfp_app import emails, extraction, pricing, routing
+from rfp_app import config, data_loader, emails, extraction, pricing, routing
 from rfp_app.context import AgentContext
 from rfp_app.routing import LaneRequest
 from tests.conftest import FakeLLM
@@ -100,3 +101,11 @@ def test_unroutable_lanes_are_never_priced(routed_lanes, offline):
 def test_reply_classification_fallback(offline, kind, intent):
     reply = emails.mock_customer_reply(kind, "Maya")
     assert emails.classify_customer_reply(reply, offline).intent == intent
+
+
+def test_shipper_rfp_upload_needs_no_transit_sheet(tmp_path):
+    rfp_only = tmp_path / "rfp_only.xlsx"
+    shipper_sheet = pd.read_excel(config.MOCK_RFP_FILE, sheet_name=config.RFP_SHEET)
+    shipper_sheet.to_excel(rfp_only, sheet_name=config.RFP_SHEET, index=False)
+
+    assert len(data_loader.load_rfp(rfp_only)) == len(shipper_sheet)

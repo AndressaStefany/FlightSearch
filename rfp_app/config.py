@@ -14,7 +14,9 @@ load_dotenv()
 # --------------------------------------------------------------------------- #
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
-DEFAULT_RFP_FILE = DATA_DIR / "Air_Freight_RFP_Mock_Data.xlsx"
+MOCK_RFP_FILE = DATA_DIR / "Air_Freight_RFP_Mock_Data.xlsx"  # demo shipper RFP ("Use mock RFP")
+# The carrier's own flight network: the same for every RFP, so it is configured, not uploaded.
+TRANSIT_FILE = Path(os.getenv("RFP_TRANSIT_FILE", MOCK_RFP_FILE))
 DB_PATH = Path(os.getenv("RFP_DB_PATH", DATA_DIR / "rfp_app.db"))
 
 RFP_SHEET = "Shipper RFP"

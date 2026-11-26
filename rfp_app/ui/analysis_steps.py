@@ -6,9 +6,18 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from .. import data_loader, diagram, pricing, workflow
+from .. import config, data_loader, diagram, pricing, workflow
 from ..context import AgentContext
-from .state import Stage, editor_key, goto, is_active, orchestrator, rfp_info
+from .state import (
+    Stage,
+    editor_key,
+    goto,
+    is_active,
+    load_shipper_rfp,
+    mock_rfp_bytes,
+    orchestrator,
+    rfp_info,
+)
 from .widgets import human_checkpoint, step_expander
 
 PREVIEW_HEIGHT = 220
@@ -20,6 +29,7 @@ LANE_COLUMNS = [
     "use_fastest", "alt_route", "alt_days", "notes", "raw_email", "extraction_source",
 ]  # fmt: skip
 FLAG = "🚩"
+NO_RFP_YET = "No shipper RFP yet: upload the workbook above or switch on **Use mock RFP**."
 REVIEW_INSTRUCTIONS = (
     "Check the AI's work. You can **edit requested requirements**, **exclude lanes** from the "
     "quote, or tick **Use fastest** to trade requirement compliance for speed when a compliant "
@@ -29,11 +39,45 @@ REVIEW_INSTRUCTIONS = (
 
 
 # ---- Step 1 ---------------------------------------------------------------- #
-def step_ingest(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
-    with step_expander(Stage.INGEST, "Ingest the RFP & run the AI analysis"):
-        _dataset_overview(rfp, transit)
+def step_ingest(transit: pd.DataFrame, ctx: AgentContext) -> None:
+    with step_expander(Stage.INGEST, "Load the shipper RFP & run the AI analysis"):
         if is_active(Stage.INGEST):
+            _rfp_source_controls()
+        rfp = _shipper_rfp()
+        _dataset_overview(rfp, transit)
+        if rfp is not None and is_active(Stage.INGEST):
             _analysis_trigger(rfp, transit, ctx)
+
+
+def _rfp_source_controls() -> None:
+    """The process starts empty: its input is an uploaded RFP or, for demos, the mock one."""
+    upload = st.file_uploader(
+        "Shipper RFP workbook (.xlsx)",
+        type=["xlsx"],
+        key=editor_key("upload"),
+        help=f"Needs a '{config.RFP_SHEET}' sheet with the same columns as the mock file.",
+    )
+    use_mock = st.toggle(
+        "Use mock RFP",
+        key=editor_key("use_mock"),
+        disabled=upload is not None,
+        help="Demo data provided with the challenge",
+    )
+    if upload is not None:
+        st.session_state.source_file = upload.getvalue()
+    else:
+        st.session_state.source_file = mock_rfp_bytes() if use_mock else None
+
+
+def _shipper_rfp() -> pd.DataFrame | None:
+    source = st.session_state.source_file
+    if source is None:
+        return None
+    try:
+        return load_shipper_rfp(source)
+    except ValueError as error:
+        st.error(f"Could not read the RFP workbook: {error}")
+        return None
 
 
 def _analysis_trigger(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
@@ -47,14 +91,18 @@ def _analysis_trigger(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContex
         st.rerun()
 
 
-def _dataset_overview(rfp: pd.DataFrame, transit: pd.DataFrame) -> None:
+def _dataset_overview(rfp: pd.DataFrame | None, transit: pd.DataFrame) -> None:
     lanes_col, tons_col, legs_col, airports_col = st.columns(4)
-    lanes_col.metric("Lanes in RFP", len(rfp))
-    tons_col.metric("Total tons", f"{rfp['tons'].sum():,.0f}")
+    if rfp is not None:
+        lanes_col.metric("Lanes in RFP", len(rfp))
+        tons_col.metric("Total tons", f"{rfp['tons'].sum():,.0f}")
     legs_col.metric("Flight legs operated", len(transit))
     airports_col.metric("Airports", len(set(transit.origin) | set(transit.destination)))
     rfp_tab, transit_tab = st.tabs(["Shipper RFP", "Transit Table"])
-    rfp_tab.dataframe(rfp, hide_index=True, height=PREVIEW_HEIGHT)
+    if rfp is None:
+        rfp_tab.info(NO_RFP_YET)
+    else:
+        rfp_tab.dataframe(rfp, hide_index=True, height=PREVIEW_HEIGHT)
     transit_tab.dataframe(
         transit.drop(columns=["raw_capabilities"]), hide_index=True, height=PREVIEW_HEIGHT
     )

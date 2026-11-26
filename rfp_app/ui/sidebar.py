@@ -9,9 +9,7 @@ from ..llm import LLMClient, OfflineClient, gemini_configured
 from .state import (
     STAGE_LABELS,
     Stage,
-    editor_key,
     gemini_client,
-    is_active,
     new_process,
     open_processes,
     switch_process,
@@ -62,16 +60,6 @@ def _processes() -> None:
 def _rfp_settings() -> None:
     ss = st.session_state
     st.header("⚙️ RFP settings")
-    at_ingest = is_active(Stage.INGEST)
-    upload = st.file_uploader(
-        "RFP workbook (.xlsx)",
-        type=["xlsx"],
-        key=editor_key("upload"),
-        disabled=not at_ingest,
-        help="Leave empty to use the mock data. Fixed once the analysis starts.",
-    )
-    if at_ingest:
-        ss.source_file = upload.getvalue() if upload else None
     ss.rfp_name = st.text_input("RFP name", ss.get("rfp_name", "Air Freight RFP 2026"))
     ss.shipper_name = st.text_input("Shipper contact", ss.get("shipper_name", ""))
     ss.shipper_email = st.text_input(

@@ -26,7 +26,7 @@ TRANSIT_COLUMNS = {
 Source = str | Path | IO[bytes]
 
 
-def load_rfp(source: Source = config.DEFAULT_RFP_FILE) -> pd.DataFrame:
+def load_rfp(source: Source = config.MOCK_RFP_FILE) -> pd.DataFrame:
     """Shipper RFP sheet: one row per lane (origin-destination pair)."""
     df = _read_sheet(source, config.RFP_SHEET, RFP_COLUMNS)
     df["tons"] = _to_float(df["tons"])
@@ -36,7 +36,7 @@ def load_rfp(source: Source = config.DEFAULT_RFP_FILE) -> pd.DataFrame:
     return df
 
 
-def load_transit(source: Source = config.DEFAULT_RFP_FILE) -> pd.DataFrame:
+def load_transit(source: Source = config.TRANSIT_FILE) -> pd.DataFrame:
     """Transit Table sheet: one row per flight leg the client operates."""
     df = _read_sheet(source, config.TRANSIT_SHEET, TRANSIT_COLUMNS)
     df["transit_days"] = _to_float(df["transit_days"])

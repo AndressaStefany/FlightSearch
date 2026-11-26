@@ -92,19 +92,15 @@ CREATE TABLE IF NOT EXISTS processes (
     rfp_name     TEXT,
     stage        INTEGER NOT NULL,
     state        TEXT NOT NULL,   -- JSON snapshot of the session (rfp_app.snapshot)
-    source_file  BLOB,            -- uploaded workbook, NULL = bundled mock data
+    source_file  BLOB,            -- shipper RFP workbook (uploaded or mock)
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
 """
 
-TABLES = [
-    "proposals",
-    "proposal_lanes",
-    "meetings",
-    "emails",
-    "agent_events",
-]  # browsable in the UI
+TABLES = ["processes", "proposals", "proposal_lanes", "meetings", "emails", "agent_events"]
+# Columns shown when browsing a table; the processes JSON snapshot and workbook are left out.
+BROWSE_COLUMNS = {"processes": "id, rfp_name, stage, created_at, updated_at"}
 
 
 class Database:
@@ -177,7 +173,8 @@ class Database:
         if table not in TABLES:
             raise ValueError(f"Unknown table '{table}', expected one of {TABLES}")
         with self._connect() as con:
-            return pd.read_sql_query(f"SELECT * FROM {table} ORDER BY id DESC", con)
+            columns = BROWSE_COLUMNS.get(table, "*")
+            return pd.read_sql_query(f"SELECT {columns} FROM {table} ORDER BY id DESC", con)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

@@ -6,7 +6,7 @@ import streamlit as st
 
 from .. import config, diagram
 from ..database import TABLES
-from .state import get_db
+from .state import STAGE_LABELS, Stage, get_db
 
 TABLE_HEIGHT = 420
 
@@ -27,6 +27,8 @@ def mailbox_tab() -> None:
 def database_tab() -> None:
     table = st.selectbox("Table", TABLES)
     rows = get_db().read_table(table)
+    if table == "processes":
+        rows["stage"] = [STAGE_LABELS[Stage(stage)] for stage in rows["stage"]]
     st.dataframe(rows, hide_index=True, height=TABLE_HEIGHT)
     st.download_button(
         "⬇️ Export CSV", rows.to_csv(index=False), file_name=f"{table}.csv", mime="text/csv"
