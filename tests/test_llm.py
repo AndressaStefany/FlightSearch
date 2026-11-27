@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from rfp_app import llm
 from rfp_app.agent_log import AgentLog
-from rfp_app.llm import GeminiClient, StructuredRequest
+from rfp_app.llm import GeminiClient, OllamaClient, StructuredRequest, ollama_ready
 
 
 class Answer(BaseModel):
@@ -68,3 +68,50 @@ def test_model_still_busy_after_all_attempts_falls_back_to_next_model(waits):
     assert client.generate(REQUEST, AgentLog()) == Answer(text="ok")
     assert client._sdk.models.calls == ["model-a"] * llm.ATTEMPTS_PER_MODEL + ["model-b"]
     assert waits == [2.0, 4.0, llm.RETRY_PAUSE_SECONDS]
+
+
+def fake_ollama_server(monkeypatch, reply):
+    """Replaces the HTTP call; ``reply`` is the decoded JSON body or an exception to raise."""
+    sent = []
+
+    def http_json(url, _timeout, payload=None):
+        sent.append((url, payload))
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(llm, "_http_json", http_json)
+    return sent
+
+
+def test_ollama_answer_is_parsed_with_the_request_schema(monkeypatch):
+    sent = fake_ollama_server(monkeypatch, {"message": {"content": '{"text": "ok"}'}})
+
+    answer = OllamaClient("http://ollama:11434/", "qwen", 60).generate(REQUEST, AgentLog())
+
+    assert answer == Answer(text="ok")
+    url, payload = sent[0]
+    assert url == "http://ollama:11434/api/chat"
+    assert payload["format"] == Answer.model_json_schema()
+
+
+def test_ollama_failure_defers_to_the_deterministic_fallback(monkeypatch):
+    fake_ollama_server(monkeypatch, ConnectionRefusedError("server down"))
+    log = AgentLog()
+
+    assert OllamaClient("http://ollama:11434", "qwen", 60).generate(REQUEST, log) is None
+    assert log.events[-1].kind == "warning"
+
+
+@pytest.mark.parametrize(
+    ("reply", "ready"),
+    [
+        ({"models": [{"name": "qwen:latest"}]}, True),
+        ({"models": [{"name": "llama3.2:3b"}]}, False),
+        (ConnectionRefusedError("server down"), False),
+    ],
+)
+def test_ollama_is_ready_only_when_running_with_the_model_pulled(monkeypatch, reply, ready):
+    fake_ollama_server(monkeypatch, reply)
+
+    assert ollama_ready("http://ollama:11434", "qwen") is ready

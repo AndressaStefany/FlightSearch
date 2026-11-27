@@ -11,12 +11,21 @@ resumed from **📂 Processes** in the sidebar. Human checkpoints are marked �
 
 ## Quick start
 
-Requires Python 3.12 or newer. An optional Gemini key enables the LLM; without one the app uses
-rule-based fallbacks:
+Requires Python 3.12 or newer. The LLM is optional; choose it under **🧠 AI engine** in the
+sidebar. Without one, the app uses rule-based fallbacks.
 
-```bash
-echo "GEMINI_API_KEY=your-key" > .env
-```
+- **Gemini (cloud):** add a key to `.env`:
+
+  ```bash
+  echo "GEMINI_API_KEY=your-key" > .env
+  ```
+
+- **Ollama (local):** install [Ollama](https://ollama.com/download), then pull the default model
+  (about 4.7 GB). Use another model with `OLLAMA_MODEL=<name>` in `.env`.
+
+  ```bash
+  ollama pull qwen2.5:7b
+  ```
 
 ### Option 1: uv (recommended)
 

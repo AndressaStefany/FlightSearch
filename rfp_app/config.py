@@ -1,4 +1,4 @@
-"""Central configuration: paths, model names, mailbox identities and pricing constants."""
+"""Central configuration: paths, LLM providers, mailbox identities and pricing constants."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ RFP_SHEET = "Shipper RFP"
 TRANSIT_SHEET = "Transit Table"
 
 # --------------------------------------------------------------------------- #
-# LLM (Google Gemini)
+# LLM (Google Gemini, cloud)
 # --------------------------------------------------------------------------- #
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
@@ -35,6 +35,14 @@ GEMINI_MODELS: list[str] = [
     ).split(",")
     if m.strip()
 ]
+
+# --------------------------------------------------------------------------- #
+# LLM (Ollama, local) - install Ollama, then `ollama pull <OLLAMA_MODEL>`
+# --------------------------------------------------------------------------- #
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+# A local model on a CPU can take minutes for a batch of 25 lanes.
+OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "300"))
 
 # Number of lanes sent to the LLM in a single extraction / parsing call.
 LLM_BATCH_SIZE = 25

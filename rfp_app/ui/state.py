@@ -16,7 +16,7 @@ import streamlit as st
 from .. import config, data_loader, snapshot
 from ..agent_log import AgentLog, AgentLogger
 from ..database import Database
-from ..llm import GeminiClient
+from ..llm import GeminiClient, OllamaClient
 from ..models import Email, ProcessRecord, ProcessSummary, RfpInfo
 
 
@@ -74,6 +74,11 @@ def get_db() -> Database:
 @st.cache_resource
 def gemini_client() -> GeminiClient:
     return GeminiClient(config.GEMINI_API_KEY, config.GEMINI_MODELS)
+
+
+@st.cache_resource
+def ollama_client() -> OllamaClient:
+    return OllamaClient(config.OLLAMA_HOST, config.OLLAMA_MODEL, config.OLLAMA_TIMEOUT_SECONDS)
 
 
 @st.cache_data

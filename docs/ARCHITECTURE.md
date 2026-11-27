@@ -34,14 +34,14 @@ flowchart TD
     classDef sys fill:#E5E7EB,stroke:#6B7280,color:#111827
 
     A[(Shipper RFP upload<br/>+ configured Transit Table)]:::sys --> B[0 · Data Loader<br/>standardise columns, parse capabilities]:::sys
-    B --> C[1 · Extraction Agent<br/>email → requirements<br/>Gemini + rule-based cross-check]:::ai
+    B --> C[1 · Extraction Agent<br/>email → requirements<br/>LLM + rule-based cross-check]:::ai
     C --> D[2 · Routing Agent<br/>constrained Dijkstra on flight graph<br/>fulfilled / unfulfilled / deadline]:::ai
     D --> H1{{🧑‍💼 Checkpoint 1<br/>review requirements & routes<br/>edit · exclude · choose fastest}}:::human
     H1 -- edits --> D
     H1 --> E[3 · Pricing Agent<br/>draft pricing-request email]:::ai
     E --> H2{{🧑‍💼 Checkpoint 2<br/>approve & send to Pricing}}:::human
     H2 --> P[/Pricing team — simulated<br/>unstructured reply/]:::ext
-    P --> F[4 · Pricing Agent<br/>parse reply → USD/ton<br/>Gemini + regex fallback]:::ai
+    P --> F[4 · Pricing Agent<br/>parse reply → USD/ton<br/>LLM + regex fallback]:::ai
     F --> H3{{🧑‍💼 Checkpoint 3<br/>review prices, fill missing}}:::human
     H3 --> G[5 · Comms Agent<br/>compose quote email]:::ai
     G --> H4{{🧑‍💼 Checkpoint 4<br/>approve & send quote}}:::human
@@ -134,10 +134,10 @@ Every agent receives an `AgentContext` (LLM client + `AgentLog`) and writes even
 FlightSearch/
 ├── app.py                  # entry point: wires sidebar, panel, tabs and workflow steps
 ├── rfp_app/
-│   ├── config.py           # paths, Gemini models, mock pricing constants, mailbox identities
+│   ├── config.py           # paths, LLM providers (Gemini, Ollama), mock pricing constants, mailbox identities
 │   ├── models.py           # value objects: RfpInfo, Email, Proposal, Meeting, ProcessRecord
 │   ├── agent_log.py        # AgentEvent / AgentLog / AgentLogger → orchestration panel + DB audit
-│   ├── llm.py              # LLMClient protocol, GeminiClient (retry + fallback + cooldown), OfflineClient
+│   ├── llm.py              # LLMClient protocol, GeminiClient (retry + fallback + cooldown), OllamaClient, OfflineClient
 │   ├── context.py          # AgentContext = LLM client + log, injected into every agent
 │   ├── data_loader.py      # load_rfp(), load_transit(), valid_services()
 │   ├── extraction.py       # Agent 1: extract_requirements(), keyword_extract()
@@ -150,9 +150,9 @@ FlightSearch/
 │   ├── database.py         # Database: SQLite schema + read/write helpers
 │   ├── diagram.py          # Graphviz DOT for pipeline + per-lane route
 │   └── ui/                 # Streamlit only
-│       ├── state.py        # Stage enum, session state, process save/switch, cached DB / Gemini client, mock mailbox
+│       ├── state.py        # Stage enum, session state, process save/switch, cached DB / Gemini / Ollama clients, mock mailbox
 │       ├── widgets.py      # human checkpoint banner, step expander, e-mail editor
-│       ├── sidebar.py      # process switcher, RFP settings, LLM switch
+│       ├── sidebar.py      # process switcher, RFP settings, AI engine choice (Gemini / Ollama / rules)
 │       ├── panel.py        # agent orchestration panel + stepper
 │       ├── analysis_steps.py  # steps 1-2 (ingest, lane review)
 │       ├── pricing_steps.py   # steps 3-4 (pricing request, price review)
@@ -165,7 +165,7 @@ FlightSearch/
 ```
 
 Dependencies point one way: `ui` → `workflow` → agents → `llm` / `agent_log` / `models`. Nothing
-outside `rfp_app/ui/` imports Streamlit, and nothing outside `llm.py` imports the Gemini SDK, so the
+outside `app.py` and `rfp_app/ui/` imports Streamlit, and only `llm.py` talks to an LLM provider, so the
 core runs (and is tested) without a browser or network.
 
 ### 5.1 `data_loader`
@@ -253,8 +253,15 @@ core runs (and is tested) without a browser or network.
   tries each model in `GEMINI_MODELS` with a 30 s timeout, and after a total failure pauses LLM calls
   for 120 s (a circuit breaker). When a model reports it is busy (HTTP 429/500/503/504) the same
   model is retried up to 3 times with exponential backoff (2 s, 4 s); other errors (e.g. 404,
-  invalid JSON) skip straight to the next model. `OfflineClient` always returns `None`. Adding another provider
-  (e.g. Ollama) means writing one more class with the same `generate` method.
+  invalid JSON) skip straight to the next model. `OllamaClient` calls a local Ollama server over its
+  REST API (`/api/chat`, stdlib HTTP, no extra dependency) with the Pydantic JSON schema as `format`
+  and `temperature=0`; a failure (server down, timeout, invalid JSON) falls back to the rules.
+  `OfflineClient` always returns `None`. Adding another provider means writing one more class with
+  the same `generate` method.
+* The sidebar's **AI engine** radio picks the client from an `ENGINES` table (`ui/sidebar.py`):
+  Gemini (needs `GEMINI_API_KEY`), Ollama (needs the server running with `OLLAMA_MODEL` pulled,
+  probed via `/api/tags`) or rules only. The first ready engine is the default; choosing one that
+  is not ready shows a warning and runs on the deterministic fallbacks.
 * `AgentContext(llm, log)` is built once in `app.py` and passed to every agent; tests pass a fake
   LLM instead of patching modules.
 * `workflow.py` holds the pipeline logic the UI triggers (analysis, re-planning, fastest-route
@@ -265,12 +272,12 @@ The rules of the `clean-code` skill (`.claude/skills/clean-code/`) and where eac
 
 | Principle | Where it is applied |
 |---|---|
-| Dispatch table (polymorphism over switch) | `_confirm_outcome()` in `ui/closing_steps.py` maps each outcome to its controls in a dict instead of an `if`/`elif` chain |
+| Dispatch table (polymorphism over switch) | `_confirm_outcome()` in `ui/closing_steps.py` maps each outcome to its controls, and `ENGINES` in `ui/sidebar.py` maps each AI engine to its readiness check and client, instead of `if`/`elif` chains |
 | Dependency inversion / separate construction from use | Agents depend on the `LLMClient` protocol; `AgentContext` is built once in `app.py` (`main()`) and injected, so tests pass a `FakeLLM` |
-| Wrap third-party code behind thin adapters | `GeminiClient` in `llm.py` is the only code that imports the Google SDK; Streamlit is confined to `app.py` and `rfp_app/ui/` |
+| Wrap third-party code behind thin adapters | `GeminiClient` and `OllamaClient` in `llm.py` are the only code that talks to an LLM provider; Streamlit is confined to `app.py` and `rfp_app/ui/` |
 | Expected failures as values / never swallow errors | `GeminiClient._attempt()` returns the exception so `_try_model()` decides between retrying and moving on; every failure is logged to the orchestration panel |
 | Pure core, I/O at the edges | `workflow.py` and the agents are DataFrame-in/DataFrame-out; session state, widgets and the database live at the edges (`ui/`, `database.py`) |
-| No boolean flag arguments | The LLM on/off switch is a choice of `LLMClient` (`GeminiClient` or `OfflineClient`), not a `use_llm=True` argument |
+| No boolean flag arguments | The LLM on/off switch is a choice of `LLMClient` (`GeminiClient`, `OllamaClient` or `OfflineClient`), not a `use_llm=True` argument |
 | DRY | Every table insert goes through one `_insert()` helper in `database.py`; the quote total comes from `pricing.total_value()` for the UI, the e-mail and the database |
 | YAGNI | Unused code such as a proposal status updater was removed rather than kept "just in case" |
 | No magic numbers | Named constants (`ATTEMPTS_PER_MODEL`, `COOLDOWN_SECONDS`, `MOCK_PRICE_NOISE`, the `Stage` enum) |
@@ -282,7 +289,8 @@ The rules of the `clean-code` skill (`.claude/skills/clean-code/`) and where eac
 
 ```bash
 uv sync                                       # install the versions pinned in uv.lock
-echo "GEMINI_API_KEY=..." > .env              # optional – without it the app runs on rules/regex
+echo "GEMINI_API_KEY=..." > .env              # optional – Gemini in the cloud
+ollama pull qwen2.5:7b                        # optional – local LLM (Ollama installed and running)
 uv run streamlit run app.py
 uv run pytest -q                              # offline tests
 uv run ruff format . && uv run ruff check .   # formatter + linter (clean-code rules, see pyproject.toml)
@@ -293,6 +301,8 @@ Dependencies are declared once in `pyproject.toml` and locked in `uv.lock`. With
 (see the README) and is never edited by hand.
 
 Environment variables: `GEMINI_API_KEY`, `GEMINI_MODELS` (comma-separated fallback list),
+`OLLAMA_HOST` (default `http://localhost:11434`), `OLLAMA_MODEL` (default `qwen2.5:7b`),
+`OLLAMA_TIMEOUT_SECONDS` (default 300),
 `RFP_DB_PATH` (default `data/rfp_app.db`), `RFP_TRANSIT_FILE` (the carrier's Transit Table workbook,
 default `data/Air_Freight_RFP_Mock_Data.xlsx`).
 
@@ -306,6 +316,9 @@ default `data/Air_Freight_RFP_Mock_Data.xlsx`).
   Step 4 text area and re-parsed.
 * The whole sheet is treated as **one RFP from one shipper** (the emails are signed "Maya").
 * Routing minimises **transit days**, not cost, and ignores connection or dwell times and capacity.
+* **Ollama runs on this machine.** On a CPU a 7B model can take minutes per batch of 25 lanes, and
+  a small model misreads more emails than Gemini; the rule-based cross-check flags disagreements.
+  `OllamaClient` has no retry or cooldown: each failed call falls back to the rules at once.
 * Only accepted and declined proposals are saved to `proposals`. "Changes requested" loops back to
   price review.
 * **Processes are saved per stage.** Edits made inside a step and not yet confirmed (for example a

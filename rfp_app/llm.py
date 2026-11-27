@@ -1,14 +1,17 @@
 """LLM adapter.
 
 Agents depend only on the ``LLMClient`` protocol, never on a vendor SDK, so the
-provider can be swapped (Gemini today, Ollama later) and tests can inject a fake.
+provider can be swapped (Gemini in the cloud or Ollama on this machine) and tests can inject a
+fake.
 A client returns ``None`` when it cannot answer; every agent then falls back to
 its deterministic implementation.
 """
 
 from __future__ import annotations
 
+import json
 import time
+import urllib.request
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -23,6 +26,7 @@ BACKOFF_BASE_SECONDS = 2.0  # waits 2 s, then 4 s, before re-calling a busy mode
 TRANSIENT_STATUS_CODES = frozenset({429, 500, 503, 504})  # busy / rate-limited, worth retrying
 COOLDOWN_SECONDS = 120  # after every model failed, skip the LLM instead of hanging the UI
 ERROR_PREVIEW_CHARS = 300
+OLLAMA_PROBE_TIMEOUT_SECONDS = 2  # the sidebar asks on every rerun, so it must answer fast
 
 
 @dataclass(frozen=True)
@@ -130,3 +134,61 @@ def gemini_configured(api_key: str | None) -> bool:
     except ImportError:
         return False
     return True
+
+
+class OllamaClient:
+    """A local Ollama server via its REST API (stdlib HTTP, no SDK); JSON constrained by schema."""
+
+    def __init__(self, host: str, model: str, timeout_seconds: float):
+        self._host = host.rstrip("/")
+        self._model = model
+        self._timeout = timeout_seconds
+
+    def generate[T: BaseModel](self, request: StructuredRequest[T], log: AgentLog) -> T | None:
+        logger = log.agent(request.agent)
+        logger.emit(
+            "llm", f"Calling {self._model} (Ollama)", f"{len(request.prompt):,} chars of input"
+        )
+        try:
+            reply = _http_json(f"{self._host}/api/chat", self._timeout, self._payload(request))
+            return request.schema.model_validate_json(reply["message"]["content"])
+        # Boundary with a local server: connection errors, timeouts and invalid JSON fall back to
+        # the deterministic rules. Recorded, not swallowed.
+        except (OSError, KeyError, ValueError) as exc:
+            logger.warning(
+                f"Ollama failed: {type(exc).__name__} - using deterministic fallback",
+                str(exc)[:ERROR_PREVIEW_CHARS],
+            )
+            return None
+
+    def _payload(self, request: StructuredRequest) -> dict:
+        return {
+            "model": self._model,
+            "messages": [
+                {"role": "system", "content": request.system},
+                {"role": "user", "content": request.prompt},
+            ],
+            "format": request.schema.model_json_schema(),
+            "stream": False,
+            "options": {"temperature": 0.0},
+        }
+
+
+def ollama_ready(host: str, model: str) -> bool:
+    """True when the Ollama server answers and ``model`` has been pulled."""
+    try:
+        tags = _http_json(f"{host.rstrip('/')}/api/tags", OLLAMA_PROBE_TIMEOUT_SECONDS)
+    except (OSError, ValueError):
+        return False
+    pulled = {entry["name"] for entry in tags.get("models", [])}
+    return model in pulled or f"{model}:latest" in pulled
+
+
+def _http_json(url: str, timeout: float, payload: dict | None = None) -> dict:
+    """GET ``url`` (or POST ``payload`` as JSON) and decode the JSON reply."""
+    body = None if payload is None else json.dumps(payload).encode()
+    http_request = urllib.request.Request(
+        url, data=body, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(http_request, timeout=timeout) as response:
+        return json.loads(response.read())

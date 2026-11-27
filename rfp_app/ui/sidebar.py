@@ -1,16 +1,20 @@
-"""Sidebar: process switcher, RFP settings, LLM switch and legend."""
+"""Sidebar: process switcher, RFP settings, AI engine choice and legend."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
+from typing import NamedTuple
 
 import streamlit as st
 
 from .. import config
-from ..llm import LLMClient, OfflineClient, gemini_configured
+from ..llm import LLMClient, OfflineClient, gemini_configured, ollama_ready
 from .state import (
     STAGE_LABELS,
     Stage,
     gemini_client,
     new_process,
+    ollama_client,
     open_processes,
     switch_process,
 )
@@ -19,6 +23,31 @@ LEGEND = (
     "**Legend**  \n🤖 AI agent step  \n🧑‍💼 **Human checkpoint** - the app waits for you  \n"
     "📧 E-mails are **mocked** (stored in the Mailbox tab & DB)"
 )
+
+
+class Engine(NamedTuple):
+    is_ready: Callable[[], bool]
+    client: Callable[[], LLMClient]
+    ready_note: str
+    missing_note: str
+
+
+ENGINES: dict[str, Engine] = {  # display order; the first ready engine is the default
+    "Gemini (cloud)": Engine(
+        lambda: gemini_configured(config.GEMINI_API_KEY),
+        gemini_client,
+        f"Models (fallback order): {', '.join(config.GEMINI_MODELS)}",
+        "No `GEMINI_API_KEY` found in `.env`.",
+    ),
+    "Ollama (local)": Engine(
+        lambda: ollama_ready(config.OLLAMA_HOST, config.OLLAMA_MODEL),
+        ollama_client,
+        f"Model `{config.OLLAMA_MODEL}` at {config.OLLAMA_HOST}",
+        f"Ollama is not running at {config.OLLAMA_HOST} or `{config.OLLAMA_MODEL}` is not "
+        f"pulled (`ollama pull {config.OLLAMA_MODEL}`).",
+    ),
+    "Rules only": Engine(lambda: True, OfflineClient, "Deterministic rules/regex, no LLM.", ""),
+}
 
 
 def render_sidebar() -> LLMClient:
@@ -69,10 +98,13 @@ def _rfp_settings() -> None:
 
 def _llm_settings() -> LLMClient:
     st.subheader("🧠 AI engine")
-    available = gemini_configured(config.GEMINI_API_KEY)
-    use_llm = st.toggle("Use Gemini LLM", value=available, disabled=not available)
-    if available:
-        st.caption(f"Models (fallback order): {', '.join(config.GEMINI_MODELS)}")
-    else:
-        st.caption("No `GEMINI_API_KEY` found - running with deterministic rules/regex fallbacks.")
-    return gemini_client() if use_llm else OfflineClient()
+    ready = {name: engine.is_ready() for name, engine in ENGINES.items()}
+    names = list(ENGINES)
+    default = next(name for name in names if ready[name])
+    choice = st.radio("LLM provider", names, index=names.index(default))
+    engine = ENGINES[choice]
+    if ready[choice]:
+        st.caption(engine.ready_note)
+        return engine.client()
+    st.warning(f"{engine.missing_note} Running with deterministic rules/regex fallbacks.")
+    return OfflineClient()
