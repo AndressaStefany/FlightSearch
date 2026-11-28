@@ -15,11 +15,11 @@ import streamlit as st
 from rfp_app import config
 from rfp_app.context import AgentContext
 from rfp_app.ui.analysis_steps import step_ingest, step_review_lanes
+from rfp_app.ui.pricing_steps import step_pricing_request, step_review_prices
 from rfp_app.ui.closing_steps import step_customer_reply, step_done, step_quote
 from rfp_app.ui.panel import orchestration_panel, stepper
-from rfp_app.ui.pricing_steps import step_pricing_request, step_review_prices
-from rfp_app.ui.sidebar import render_sidebar
 from rfp_app.ui.state import Stage, init_state, load_transit_table
+from rfp_app.ui.sidebar import render_sidebar
 from rfp_app.ui.tabs import database_tab, mailbox_tab, pipeline_tab
 
 
@@ -51,7 +51,7 @@ def main() -> None:
 
 
 def render_page(transit: pd.DataFrame, ctx: AgentContext) -> None:
-    st.title("✈️ Air Freight RFP Copilot")
+    st.title("Air Freight RFP Copilot")
     st.caption(
         "AI-assisted proposal development: requirements → routing → pricing → quote → kick-off"
     )
@@ -64,7 +64,7 @@ def render_page(transit: pd.DataFrame, ctx: AgentContext) -> None:
 
 
 def render_tabs(transit: pd.DataFrame, ctx: AgentContext) -> None:
-    tabs = st.tabs(["🚀 Workflow", "📬 Mailbox", "🗄️ Database", "🗺️ Pipeline"])
+    tabs = st.tabs(["Workflow", "Mailbox", "Database", "Pipeline"])
     renderers = [
         lambda: render_workflow(transit, ctx),
         mailbox_tab,

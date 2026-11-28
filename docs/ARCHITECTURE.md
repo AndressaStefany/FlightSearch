@@ -71,24 +71,30 @@ sequenceDiagram
     participant SH as Shipper
     participant DB as SQLite
 
+    Note over App,DB: Every stage change saves the process (processes table: stage + state JSON),<br/>so it can be resumed later. Agent events and e-mails are logged as they happen.
     U->>App: Upload RFP / start analysis
     App->>AI: Extract requirements (LLM), plan routes (Dijkstra)
     AI-->>App: Lanes + flags
+    App-)DB: Save process (Review lanes)
     App-->>U: 🧑‍💼 Review lanes
     U->>App: Approve
     App->>AI: Draft pricing request
+    App-)DB: Save process (Pricing request)
     App-->>U: 🧑‍💼 Approve email
     App->>PT: Pricing request email
     PT-->>App: Unstructured reply
+    App-)DB: Log both e-mails, save process (Review prices)
     App->>AI: Parse prices
     App-->>U: 🧑‍💼 Review prices
     App->>AI: Compose quote
+    App-)DB: Save process (Quote)
     App-->>U: 🧑‍💼 Approve quote
     App->>SH: Quote email
+    App-)DB: Log e-mail, save process (Customer reply)
     SH-->>App: Reply
     App->>AI: Classify intent
     App-->>U: 🧑‍💼 Confirm outcome
-    App->>DB: Log proposal + lanes + meeting
+    App->>DB: Log proposal + lanes + meeting, save process (Done)
     App->>SH: Kick-off invitation (.ics)
 ```
 
@@ -199,11 +205,6 @@ core runs (and is tested) without a browser or network.
   for speed.
 * Output columns: `route, path, legs, num_legs, total_days, within_deadline, fulfilled_requirements,
   unfulfilled_requirements, requires_human_review, routing_note, alt_*`.
-
-> Fixes compared with the exploratory notebook: the notebook fell back straight to the unconstrained
-> shortest path when no fully compliant route existed. The new search maximises the number of
-> requirements fulfilled. The notebook's `extract_requirements` also raised on the first
-> `ServerError` instead of trying the next model.
 
 ### 5.4 `pricing` — Agent 3
 * `compose_pricing_request()` writes one line per lane: route, days, legs, services we *can*
