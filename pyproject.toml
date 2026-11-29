@@ -1,0 +1,60 @@
+# Single source of truth for dependencies (managed with uv; exact versions live in uv.lock).
+# requirements.txt is generated from uv.lock for pip users - never edit it by hand.
+
+[project]
+name = "flightsearch"
+version = "0.1.0"
+description = "Air Freight RFP Copilot: AI-assisted proposal development for air freight lanes"
+readme = "README.md"
+requires-python = ">=3.12"  # PEP 695 generic syntax
+dependencies = [
+  "google-genai>=3.6.1",
+  "networkx>=3.7",
+  "numpy>=2.5.5",
+  "openpyxl>=3.1.5",
+  "pandas>=3.1.1",
+  "pydantic>=2.14.4",
+  "python-dotenv>=1.2.4",
+  "streamlit>=1.67.0",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=9.2.0",
+  "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["graphify-out", "day1.ipynb"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W", "F",   # pycodestyle errors/warnings, pyflakes (unused names)
+  "I",             # import sorting
+  "N",             # naming conventions
+  "B",             # likely bugs
+  "UP",            # modern syntax
+  "SIM",           # simplifications (KISS)
+  "RET",           # clean returns
+  "ARG",           # unused arguments (YAGNI)
+  "ERA",           # commented-out code
+  "FBT",           # boolean flag arguments
+  "C90",           # cyclomatic complexity
+  "PLR",           # pylint refactor: too many args/branches/statements, magic values
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 3
+max-branches = 8
+max-statements = 20
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004"]  # literal values are fine in test assertions
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

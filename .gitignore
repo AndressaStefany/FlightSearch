@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# RFP app local database
+data/*.db
+
+# Graphify
+graphify-out/
