@@ -11,7 +11,14 @@ resumed from **Processes** in the sidebar. Human checkpoints are marked 🧑‍�
 
 ## Quick start
 
-Requires Python 3.12 or newer. The LLM is optional; choose it under **AI engine** in the
+Requires Python 3.12 or newer.
+
+**Data file (not in the repository).** The challenge workbook is confidential, so it is not
+versioned (`data/*.xlsx` is in `.gitignore`). Copy it to `data/Air_Freight_RFP_Mock_Data.xlsx`
+before running the app or the tests: it provides the carrier's Transit Table and the demo
+Shipper RFP (**Use mock RFP**). Another Transit Table can be configured with `RFP_TRANSIT_FILE`.
+
+The LLM is optional; choose it under **AI engine** in the
 sidebar. Without one, the app uses rule-based fallbacks.
 
 - **Gemini (cloud):** add a key to `.env`:

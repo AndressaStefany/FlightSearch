@@ -22,6 +22,11 @@ from rfp_app.ui.sidebar import render_sidebar
 from rfp_app.ui.state import Stage, init_state, load_transit_table
 from rfp_app.ui.tabs import database_tab, mailbox_tab, pipeline_tab
 
+MISSING_TRANSIT_TABLE = (
+    "Transit table not found at `{path}`. The challenge workbook is not in the repository: "
+    "copy it there (see the README) or point `RFP_TRANSIT_FILE` to another workbook."
+)
+
 
 def render_workflow(transit: pd.DataFrame, ctx: AgentContext) -> None:
     later_steps = [
@@ -44,6 +49,9 @@ def main() -> None:
     llm_client = render_sidebar()
     try:
         transit = load_transit_table()
+    except FileNotFoundError:
+        st.error(MISSING_TRANSIT_TABLE.format(path=config.TRANSIT_FILE))
+        st.stop()
     except ValueError as error:
         st.error(f"Could not read the transit table ({config.TRANSIT_FILE}): {error}")
         st.stop()
