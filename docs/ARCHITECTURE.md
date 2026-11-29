@@ -175,7 +175,7 @@ FlightSearch/
 ├── pyproject.toml          # dependencies + Ruff + pytest configuration (versions locked in uv.lock)
 ├── requirements.txt        # exported from uv.lock for pip users
 ├── docs/                   # this file + pipeline.dot (Graphviz version of the pipeline)
-└── data/                   # input workbook (+ rfp_app.db created at runtime)
+└── data/                   # challenge workbook (not versioned, copy it here) + rfp_app.db (created at runtime)
 ```
 
 The rules that matter: nothing outside `app.py` and `rfp_app/ui/` imports Streamlit, only
@@ -325,6 +325,9 @@ default `data/Air_Freight_RFP_Mock_Data.xlsx`).
 
 ## 7. Assumptions & limitations
 
+* **The challenge workbook is not in the repository.** It is confidential, so `data/*.xlsx` is
+  git-ignored and the file must be copied to `data/Air_Freight_RFP_Mock_Data.xlsx` by hand. It
+  holds both the Transit Table (default `RFP_TRANSIT_FILE`) and the demo Shipper RFP.
 * **Emails are mocked.** Nothing is sent; every message is stored in the `emails` table and shown in
   the Mailbox tab. Real delivery would replace `send_email()` in `rfp_app/ui/state.py` with SMTP, Gmail or Graph.
 * **The Pricing team is simulated** by `mock_pricing_reply()`. A real reply can be pasted into the

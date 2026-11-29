@@ -105,9 +105,9 @@ def test_reply_classification_fallback(offline, kind, intent):
     assert emails.classify_customer_reply(reply, offline).intent == intent
 
 
-def test_shipper_rfp_upload_needs_no_transit_sheet(tmp_path):
+def test_shipper_rfp_upload_needs_no_transit_sheet(tmp_path, workbook):
     rfp_only = tmp_path / "rfp_only.xlsx"
-    shipper_sheet = pd.read_excel(config.MOCK_RFP_FILE, sheet_name=config.RFP_SHEET)
+    shipper_sheet = pd.read_excel(workbook, sheet_name=config.RFP_SHEET)
     shipper_sheet.to_excel(rfp_only, sheet_name=config.RFP_SHEET, index=False)
 
     assert len(data_loader.load_rfp(rfp_only)) == len(shipper_sheet)

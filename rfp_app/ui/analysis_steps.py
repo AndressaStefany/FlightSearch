@@ -34,6 +34,10 @@ LANE_COLUMNS = [
     "extraction_source",
 ]  # fmt: skip
 FLAG = "🚩"
+MOCK_HELP = "Demo data provided with the challenge"
+MOCK_MISSING_HELP = (
+    f"Not available: copy the challenge workbook to {config.MOCK_RFP_FILE} (see the README)"
+)
 NO_RFP_YET = "No shipper RFP yet: upload the workbook above or switch on **Use mock RFP**."
 REVIEW_INSTRUCTIONS = (
     "Check the AI's work. You can **edit requested requirements**, **exclude lanes** from the "
@@ -62,11 +66,12 @@ def _rfp_source_controls() -> None:
         key=editor_key("upload"),
         help=f"Needs a '{config.RFP_SHEET}' sheet with the same columns as the mock file.",
     )
+    mock_available = config.MOCK_RFP_FILE.exists()
     use_mock = st.toggle(
         "Use mock RFP",
         key=editor_key("use_mock"),
-        disabled=upload is not None,
-        help="Demo data provided with the challenge",
+        disabled=upload is not None or not mock_available,
+        help=MOCK_HELP if mock_available else MOCK_MISSING_HELP,
     )
     if upload is not None:
         st.session_state.source_file = upload.getvalue()
