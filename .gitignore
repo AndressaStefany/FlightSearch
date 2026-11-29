@@ -227,3 +227,5 @@ data/*.db
 
 # Graphify
 graphify-out/
+# Challenge workbook (confidential)
+data/*.xlsx
