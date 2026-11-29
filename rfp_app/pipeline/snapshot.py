@@ -15,9 +15,9 @@ from typing import Any, NamedTuple
 
 import pandas as pd
 
-from .agent_log import AgentEvent
-from .emails import ReplyClassification
-from .models import Email, Meeting
+from ..agents.emails import ReplyClassification
+from ..core.agent_log import AgentEvent
+from ..core.models import Email, Meeting
 
 
 class Codec(NamedTuple):

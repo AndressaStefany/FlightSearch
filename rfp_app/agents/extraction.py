@@ -13,9 +13,9 @@ import re
 import pandas as pd
 from pydantic import BaseModel, Field
 
-from . import config
-from .context import AgentContext
-from .llm import StructuredRequest
+from ..adapters.llm import StructuredRequest
+from ..core import config
+from ..core.context import AgentContext
 
 AGENT = "Extraction Agent"
 

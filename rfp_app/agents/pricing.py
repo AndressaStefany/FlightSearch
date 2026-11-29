@@ -14,10 +14,10 @@ import re
 import pandas as pd
 from pydantic import BaseModel, Field
 
-from . import config
-from .context import AgentContext
-from .llm import StructuredRequest
-from .models import Email, RfpInfo
+from ..adapters.llm import StructuredRequest
+from ..core import config
+from ..core.context import AgentContext
+from ..core.models import Email, RfpInfo
 
 AGENT = "Pricing Agent"
 TONS_PER_KG = 1000

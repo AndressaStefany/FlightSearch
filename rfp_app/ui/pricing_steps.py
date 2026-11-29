@@ -7,10 +7,11 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from .. import emails, pricing, workflow
-from ..context import AgentContext
+from ..agents import emails, pricing
+from ..core.context import AgentContext
+from ..pipeline import workflow
 from .state import Stage, editor_key, goto, is_active, orchestrator, rfp_info, send_email
-from .widgets import email_editor, human_checkpoint, step_expander
+from .widgets import action_button, email_editor, human_checkpoint, step_expander
 
 REPLY_HEIGHT = 260
 EDITOR_HEIGHT = 380
@@ -30,7 +31,7 @@ def step_pricing_request(ctx: AgentContext) -> None:
         body = email_editor(
             st.session_state.pricing_request, Stage.PRICING_REQUEST, "pricing_request"
         )
-        if active and st.button("📤 Send to Pricing team", type="primary"):
+        if active and action_button("📤 Send to Pricing team", "send_pricing", type="primary"):
             _send_pricing_request(body, ctx)
 
 
@@ -89,7 +90,7 @@ def _pricing_reply_viewer(ctx: AgentContext) -> None:
             disabled=not active,
             key=editor_key("pricing_reply"),
         )
-        if active and st.button("🔁 Re-parse reply"):
+        if active and action_button("🔁 Re-parse reply", "reparse"):
             st.session_state.pricing_reply = replace(reply, body=text)
             _parse_reply(text, ctx)
             st.session_state.editor_version += 1
@@ -139,8 +140,9 @@ def _price_editor(quote_lanes: pd.DataFrame) -> pd.DataFrame:
 def _approve_prices_button(edited: pd.DataFrame, ctx: AgentContext) -> None:
     unpriced = edited[edited["include"] & edited["price_per_ton"].isna()]
     help_text = "Every included lane needs a price" if not unpriced.empty else None
-    if st.button(
+    if action_button(
         "✅ Approve prices & draft quote",
+        "approve_prices",
         type="primary",
         disabled=not unpriced.empty,
         help=help_text,

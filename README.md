@@ -1,4 +1,4 @@
-# ✈️ Air Freight RFP Copilot
+# Air Freight RFP Copilot
 
 A Streamlit app that automates proposal development for custom air freight. It reads a shipper's RFP,
 extracts each lane's special requirements, routes the lane over the carrier's flight network
@@ -6,12 +6,12 @@ extracts each lane's special requirements, routes the lane over the carrier's fl
 shipper accepts, schedules a kick-off and logs the proposal to SQL.
 
 Several RFPs can run in parallel: each one is saved as a process at every step and can be
-resumed from **📂 Processes** in the sidebar. Human checkpoints are marked 🧑‍💼 throughout. An
+resumed from **Processes** in the sidebar. Human checkpoints are marked 🧑‍💼 throughout. An
 **Agent orchestration** panel shows what each AI agent is doing.
 
 ## Quick start
 
-Requires Python 3.12 or newer. The LLM is optional; choose it under **🧠 AI engine** in the
+Requires Python 3.12 or newer. The LLM is optional; choose it under **AI engine** in the
 sidebar. Without one, the app uses rule-based fallbacks.
 
 - **Gemini (cloud):** add a key to `.env`:
@@ -60,10 +60,26 @@ ruff format . && ruff check .
 ## Workflow
 
 1. **Ingest and analyse.** A new process starts empty: upload the shipper's RFP (a workbook with a `Shipper RFP` sheet) or switch on **Use mock RFP**. The carrier's Transit Table is configured once (`RFP_TRANSIT_FILE`, default: the mock workbook). The AI extracts requirements; a graph search (Dijkstra) plans routes.
-2. 🧑‍💼 **Review lanes.** Fix requirements, exclude lanes, or choose the fastest route over full compliance.
+2. 🧑‍💼 **Review lanes.** Flagged lanes show the reason next to the 🚩. Fix requirements, exclude lanes, or choose the fastest route over full compliance (the table shows what the faster route gives up).
 3. 🧑‍💼 **Pricing request.** Approve the email. A simulated Pricing team replies in free text.
 4. 🧑‍💼 **Review prices.** The AI parses the reply. You fill in prices it couldn't find.
 5. 🧑‍💼 **Quote.** Approve the quote email to the shipper.
 6. 🧑‍💼 **Shipper reply.** The AI classifies the reply. On acceptance, the app schedules a kick-off (.ics) and logs the proposal to SQLite.
+
+Everything is stored in SQLite (`data/rfp_app.db`): processes, e-mails, agent events and the final
+proposals. Browse it in the app's **Database** tab or with any SQLite viewer.
+
+## Project layout
+
+```
+app.py          Streamlit entry point
+rfp_app/
+  core/         settings, domain models, AgentContext, agent log
+  agents/       the four AI agents: extraction, routing, pricing, customer e-mails
+  adapters/     LLM providers (Gemini / Ollama), SQLite, Excel loader, calendar invite
+  pipeline/     pipeline logic the screens trigger, process snapshots
+  ui/           Streamlit screens
+tests/          offline test suite
+```
 
 Full documentation and pipeline diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

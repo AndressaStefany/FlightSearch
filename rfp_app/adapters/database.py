@@ -22,10 +22,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import config
-from .agent_log import AgentEvent
-from .models import Email, Meeting, ProcessRecord, ProcessSummary, Proposal
-from .pricing import total_value
+from ..agents.pricing import total_value
+from ..core import config
+from ..core.agent_log import AgentEvent
+from ..core.models import Email, Meeting, ProcessRecord, ProcessSummary, Proposal
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS proposals (

@@ -2,8 +2,8 @@
 
 import pandas as pd
 
-from rfp_app import workflow
-from rfp_app.agent_log import AgentLog
+from rfp_app.core.agent_log import AgentLog
+from rfp_app.pipeline import workflow
 
 FRA_MEX = 5  # compliant route takes 29 days; the fastest (7 days) drops both services
 

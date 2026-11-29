@@ -3,9 +3,11 @@
 import pandas as pd
 import pytest
 
-from rfp_app import config, data_loader, emails, extraction, pricing, routing
-from rfp_app.context import AgentContext
-from rfp_app.routing import LaneRequest
+from rfp_app.adapters import data_loader
+from rfp_app.agents import emails, extraction, pricing, routing
+from rfp_app.agents.routing import LaneRequest
+from rfp_app.core import config
+from rfp_app.core.context import AgentContext
 from tests.conftest import FakeLLM
 
 

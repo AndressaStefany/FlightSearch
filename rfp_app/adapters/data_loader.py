@@ -7,7 +7,7 @@ from typing import IO
 
 import pandas as pd
 
-from . import config
+from ..core import config
 
 RFP_COLUMNS = {
     "Origin (airport)": "origin",

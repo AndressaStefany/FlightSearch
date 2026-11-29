@@ -12,7 +12,7 @@ load_dotenv()
 # --------------------------------------------------------------------------- #
 # Paths
 # --------------------------------------------------------------------------- #
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]  # rfp_app/core/config.py -> project root
 DATA_DIR = PROJECT_ROOT / "data"
 MOCK_RFP_FILE = DATA_DIR / "Air_Freight_RFP_Mock_Data.xlsx"  # demo shipper RFP ("Use mock RFP")
 # The carrier's own flight network: the same for every RFP, so it is configured, not uploaded.
@@ -50,7 +50,7 @@ LLM_BATCH_SIZE = 25
 # --------------------------------------------------------------------------- #
 # Company / mailbox identities (mock)
 # --------------------------------------------------------------------------- #
-COMPANY_NAME = "SkyCargo Air Freight"
+COMPANY_NAME = "Air Freight"
 RFP_TEAM_EMAIL = "rfp-response@skycargo.example"
 PRICING_TEAM_EMAIL = "pricing@skycargo.example"
 DEFAULT_SHIPPER_EMAIL = "logistics@shipper.example"

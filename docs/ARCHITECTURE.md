@@ -110,7 +110,7 @@ sequenceDiagram
 | 4 | Send quote | It is a commercial commitment | Edit the quote freely |
 | 5 | Confirm outcome | The intent classification must be confirmed before DB writes and invites | Override the intent; choose the kick-off date and time |
 
-Flags the AI raises (shown as 🚩 in the review table):
+Flags the AI raises (shown in the review table's 🚩 column, together with the reason):
 
 * **Extraction disagreement:** the LLM and the keyword extractor returned different requirements.
 * **Requirement not available on every leg** of the best route.
@@ -124,7 +124,9 @@ Flags the AI raises (shown as 🚩 in the review table):
 
 Every agent receives an `AgentContext` (LLM client + `AgentLog`) and writes events (`start`, `tool`, `llm`, `warning`, `success`,
 `human`…). The right-hand panel streams them newest-first and shows what the pipeline is
-**waiting for**. Events are also saved to the `agent_events` table as an audit trail. Example:
+**waiting for**. Events are also saved to the `agent_events` table as an audit trail (no `.log`
+file): browse it in the app's **🗄️ Database** tab, or open `data/rfp_app.db` with any SQLite viewer.
+Example:
 
 ```
 14:59:56 🛠️ Routing Agent — Built flight network graph (20 airports, 100 flight legs)
@@ -140,39 +142,45 @@ Every agent receives an `AgentContext` (LLM client + `AgentLog`) and writes even
 FlightSearch/
 ├── app.py                  # entry point: wires sidebar, panel, tabs and workflow steps
 ├── rfp_app/
-│   ├── config.py           # paths, LLM providers (Gemini, Ollama), mock pricing constants, mailbox identities
-│   ├── models.py           # value objects: RfpInfo, Email, Proposal, Meeting, ProcessRecord
-│   ├── agent_log.py        # AgentEvent / AgentLog / AgentLogger → orchestration panel + DB audit
-│   ├── llm.py              # LLMClient protocol, GeminiClient (retry + fallback + cooldown), OllamaClient, OfflineClient
-│   ├── context.py          # AgentContext = LLM client + log, injected into every agent
-│   ├── data_loader.py      # load_rfp(), load_transit(), valid_services()
-│   ├── extraction.py       # Agent 1: extract_requirements(), keyword_extract()
-│   ├── routing.py          # Agent 2: RouteNetwork, LaneRequest, plan_route(), plan_all_routes()
-│   ├── pricing.py          # Agent 3: compose_pricing_request(), mock_pricing_reply(), parse_pricing_reply()
-│   ├── emails.py           # Agent 4: compose_quote_email(), classify_customer_reply()
-│   ├── workflow.py         # pure pipeline logic: analyse_rfp(), human edits and overrides
-│   ├── scheduling.py       # next_business_slot(), build_kickoff_meeting(), to_ics()
-│   ├── snapshot.py         # encode()/decode(): one RFP process's session state ↔ JSON
-│   ├── database.py         # Database: SQLite schema + read/write helpers
-│   ├── diagram.py          # Graphviz DOT for pipeline + per-lane route
-│   └── ui/                 # Streamlit only
-│       ├── state.py        # Stage enum, session state, process save/switch, cached DB / Gemini / Ollama clients, mock mailbox
-│       ├── widgets.py      # human checkpoint banner, step expander, e-mail editor
-│       ├── sidebar.py      # process switcher, RFP settings, AI engine choice (Gemini / Ollama / rules)
-│       ├── panel.py        # agent orchestration panel + stepper
+│   ├── core/                  # shared building blocks, no I/O
+│   │   ├── config.py          # paths, LLM providers (Gemini, Ollama), mock pricing constants, mailbox identities
+│   │   ├── models.py          # value objects: RfpInfo, Email, Proposal, Meeting, ProcessRecord
+│   │   ├── context.py         # AgentContext = LLM client + log, injected into every agent
+│   │   └── agent_log.py       # AgentEvent / AgentLog / AgentLogger → orchestration panel + DB audit
+│   ├── agents/                # the four AI agents
+│   │   ├── extraction.py      # Agent 1: extract_requirements(), keyword_extract()
+│   │   ├── routing.py         # Agent 2: RouteNetwork, LaneRequest, plan_route(), plan_all_routes()
+│   │   ├── pricing.py         # Agent 3: compose_pricing_request(), mock_pricing_reply(), parse_pricing_reply()
+│   │   └── emails.py          # Agent 4: compose_quote_email(), classify_customer_reply()
+│   ├── adapters/              # boundaries with the outside world
+│   │   ├── llm.py             # LLMClient protocol, GeminiClient (retry + fallback + cooldown), OllamaClient, OfflineClient
+│   │   ├── database.py        # Database: SQLite schema + read/write helpers
+│   │   ├── data_loader.py     # load_rfp(), load_transit(), valid_services()
+│   │   └── scheduling.py      # next_business_slot(), build_kickoff_meeting(), to_ics()
+│   ├── pipeline/              # logic the screens trigger
+│   │   ├── workflow.py        # pure pipeline logic: analyse_rfp(), human edits and overrides
+│   │   └── snapshot.py        # encode()/decode(): one RFP process's session state ↔ JSON
+│   └── ui/                    # Streamlit screens
+│       ├── state.py           # Stage enum, session state, process save/switch, cached DB / Gemini / Ollama clients, mock mailbox
+│       ├── widgets.py         # human checkpoint banner, step expander, e-mail editor, one-click action button
+│       ├── sidebar.py         # process switcher, RFP settings, AI engine choice (Gemini / Ollama / rules)
+│       ├── panel.py           # agent orchestration panel + stepper
 │       ├── analysis_steps.py  # steps 1-2 (ingest, lane review)
 │       ├── pricing_steps.py   # steps 3-4 (pricing request, price review)
 │       ├── closing_steps.py   # steps 5-6 (quote, shipper reply, kick-off)
-│       └── tabs.py         # mailbox, database and pipeline tabs
-├── tests/                  # offline pytest suite (fake LLM): agents, workflow, LLM retry, processes
-├── pyproject.toml          # Ruff + pytest configuration
-├── docs/ARCHITECTURE.md    # this file
+│       ├── tabs.py            # mailbox, database and pipeline tabs
+│       └── diagram.py         # Graphviz DOT for pipeline + per-lane route (pure, no Streamlit)
+├── tests/                  # offline pytest suite (fake LLM): agents, workflow, LLM, processes, diagram
+├── .streamlit/config.toml  # Streamlit settings (hides the Deploy button and developer menu)
+├── pyproject.toml          # dependencies + Ruff + pytest configuration (versions locked in uv.lock)
+├── requirements.txt        # exported from uv.lock for pip users
+├── docs/                   # this file + pipeline.dot (Graphviz version of the pipeline)
 └── data/                   # input workbook (+ rfp_app.db created at runtime)
 ```
 
-Dependencies point one way: `ui` → `workflow` → agents → `llm` / `agent_log` / `models`. Nothing
-outside `app.py` and `rfp_app/ui/` imports Streamlit, and only `llm.py` talks to an LLM provider, so the
-core runs (and is tested) without a browser or network.
+The rules that matter: nothing outside `app.py` and `rfp_app/ui/` imports Streamlit, only
+`adapters/llm.py` talks to an LLM provider, and agents depend on the `LLMClient` protocol, never on a
+provider. So agents and pipeline run (and are tested) without a browser or network.
 
 ### 5.1 `data_loader`
 * The two inputs come from different places. The **Transit Table** is the carrier's own network,
@@ -201,8 +209,14 @@ core runs (and is tested) without a browser or network.
   Dijkstra on the sub-graph of legs offering that subset, and stops at the first size that yields any
   path. Candidates are ranked by **(#requirements fulfilled, on time, fewer days)**. Sub-graphs are
   cached (`lru_cache`), and with at most 5 services this is at most 32 searches per lane.
+* **Why Dijkstra and not A\*:** A\* only beats Dijkstra with a good heuristic (a lower bound on the
+  days left). The Transit Table has no airport coordinates, so there is no natural one, and with a
+  zero heuristic A\* is Dijkstra. The network is also small (20 airports, 100 legs), so each search
+  takes microseconds. On a much larger network, the unconstrained shortest distance would be an
+  admissible A\* heuristic for the constrained sub-graphs.
 * Always computes the **fastest unconstrained route** (`alt_route`) so a human can trade compliance
-  for speed.
+  for speed. The review table shows what that route gives up (`alt_unfulfilled`, "Alt NOT
+  fulfilled"), so the trade-off is visible before ticking *Use fastest*.
 * Output columns: `route, path, legs, num_legs, total_days, within_deadline, fulfilled_requirements,
   unfulfilled_requirements, requires_human_review, routing_note, alt_*`.
 
@@ -243,7 +257,7 @@ core runs (and is tested) without a browser or network.
   changes, so it is also the only place that saves. `snapshot.py` turns the session values (lanes
   DataFrame, e-mails, classification, meeting, agent events, RFP settings) into JSON and back, with
   one codec per key, and never uses pickle. The sidebar lists the processes that are not done yet
-  (**📂 Processes**). Picking one saves the current process and restores the chosen one, including
+  (**Processes**). Picking one saves the current process and restores the chosen one, including
   its orchestration log and shipper RFP workbook; **➕ New RFP** starts an empty one. The
   `processes` table is also browsable in the Database tab (id, RFP name, stage, dates), without the
   JSON snapshot and the workbook.
@@ -275,11 +289,11 @@ The rules of the `clean-code` skill (`.claude/skills/clean-code/`) and where eac
 |---|---|
 | Dispatch table (polymorphism over switch) | `_confirm_outcome()` in `ui/closing_steps.py` maps each outcome to its controls, and `ENGINES` in `ui/sidebar.py` maps each AI engine to its readiness check and client, instead of `if`/`elif` chains |
 | Dependency inversion / separate construction from use | Agents depend on the `LLMClient` protocol; `AgentContext` is built once in `app.py` (`main()`) and injected, so tests pass a `FakeLLM` |
-| Wrap third-party code behind thin adapters | `GeminiClient` and `OllamaClient` in `llm.py` are the only code that talks to an LLM provider; Streamlit is confined to `app.py` and `rfp_app/ui/` |
+| Wrap third-party code behind thin adapters | `GeminiClient` and `OllamaClient` in `adapters/llm.py` are the only code that talks to an LLM provider; Streamlit is confined to `app.py` and `rfp_app/ui/` |
 | Expected failures as values / never swallow errors | `GeminiClient._attempt()` returns the exception so `_try_model()` decides between retrying and moving on; every failure is logged to the orchestration panel |
 | Pure core, I/O at the edges | `workflow.py` and the agents are DataFrame-in/DataFrame-out; session state, widgets and the database live at the edges (`ui/`, `database.py`) |
 | No boolean flag arguments | The LLM on/off switch is a choice of `LLMClient` (`GeminiClient`, `OllamaClient` or `OfflineClient`), not a `use_llm=True` argument |
-| DRY | Every table insert goes through one `_insert()` helper in `database.py`; the quote total comes from `pricing.total_value()` for the UI, the e-mail and the database |
+| DRY | Every table insert goes through one `_insert()` helper in `database.py`; the quote total comes from `pricing.total_value()` for the UI, the e-mail and the database; every action button uses `action_button()` (`ui/widgets.py`), which greys the button out while its action runs so a double click cannot send an e-mail or save a proposal twice |
 | YAGNI | Unused code such as a proposal status updater was removed rather than kept "just in case" |
 | No magic numbers | Named constants (`ATTEMPTS_PER_MODEL`, `COOLDOWN_SECONDS`, `MOCK_PRICE_NOISE`, the `Stage` enum) |
 | Formatter and linter | Ruff, configured in `pyproject.toml` with the skill's rule set and limits (max 3 arguments, 20 statements, complexity 10) |
@@ -338,6 +352,9 @@ default `data/Air_Freight_RFP_Mock_Data.xlsx`).
 * **Real inbox.** The Pricing reply is simulated and arrives at once. With real e-mail, a small job
   polling the inbox (or a mail-server webhook) would match each reply to its process and move it
   from *Pricing request* to *Review prices*. The sidebar already shows the stage each process is waiting at.
+* **Agent events per process.** `agent_events` has no `process_id`, so with several RFPs in
+  parallel their events are mixed and can only be told apart by time. Adding a `process_id` column
+  (written by the `AgentLog` sink in `ui/state.py`) would give each process its own audit trail.
 * **Transit Table from the operations system.** The flight network is a configured file today
   (`RFP_TRANSIT_FILE`). In production it would be read from the carrier's network/schedule system,
   so every RFP is routed on the current flights without anyone maintaining a spreadsheet.

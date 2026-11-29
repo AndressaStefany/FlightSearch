@@ -4,9 +4,9 @@ import pytest
 from google.genai import errors
 from pydantic import BaseModel
 
-from rfp_app import llm
-from rfp_app.agent_log import AgentLog
-from rfp_app.llm import GeminiClient, OllamaClient, StructuredRequest, ollama_ready
+from rfp_app.adapters import llm
+from rfp_app.adapters.llm import GeminiClient, OllamaClient, StructuredRequest, ollama_ready
+from rfp_app.core.agent_log import AgentLog
 
 
 class Answer(BaseModel):

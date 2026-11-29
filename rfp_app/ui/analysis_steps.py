@@ -6,8 +6,12 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from .. import config, data_loader, diagram, pricing, workflow
-from ..context import AgentContext
+from ..adapters import data_loader
+from ..agents import pricing
+from ..core import config
+from ..core.context import AgentContext
+from ..pipeline import workflow
+from . import diagram
 from .state import (
     Stage,
     editor_key,
@@ -18,7 +22,7 @@ from .state import (
     orchestrator,
     rfp_info,
 )
-from .widgets import human_checkpoint, step_expander
+from .widgets import action_button, human_checkpoint, step_expander
 
 PREVIEW_HEIGHT = 220
 EDITOR_HEIGHT = 420
@@ -26,7 +30,8 @@ EDITABLE_LANE_COLUMNS = ("include", "requested_reqs", "use_fastest")
 LANE_COLUMNS = [
     "flag", "include", "lane_id", "origin", "destination", "tons", "max_days", "requested_reqs",
     "route", "total_days", "within_deadline", "fulfilled_requirements", "unfulfilled_requirements",
-    "use_fastest", "alt_route", "alt_days", "notes", "raw_email", "extraction_source",
+    "use_fastest", "alt_route", "alt_days", "alt_unfulfilled", "raw_email",
+    "extraction_source",
 ]  # fmt: skip
 FLAG = "🚩"
 NO_RFP_YET = "No shipper RFP yet: upload the workbook above or switch on **Use mock RFP**."
@@ -85,7 +90,8 @@ def _analysis_trigger(rfp: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContex
         "Lanes to process", 1, len(rfp), len(rfp), help="Use fewer lanes for a faster demo"
     )
     st.badge("Human trigger", icon="🧑‍💼", color="orange")
-    if st.button("🚀 Run AI analysis (extract requirements + plan routes)", type="primary"):
+    label = "🚀 Run AI analysis (extract requirements + plan routes)"
+    if action_button(label, "run_analysis", type="primary"):
         with st.spinner("Agents working…"):
             _run_analysis(rfp.head(lane_count), transit, ctx)
         st.rerun()
@@ -144,15 +150,13 @@ def _lane_metrics(lanes: pd.DataFrame) -> None:
 
 def _review_view(lanes: pd.DataFrame) -> pd.DataFrame:
     flagged = lanes["requires_human_review"] | lanes["needs_review"]
-    return lanes.assign(
-        flag=np.where(flagged, FLAG, ""),
-        notes=(lanes["extraction_note"] + " " + lanes["routing_note"]).str.strip(),
-    )
+    reasons = (lanes["extraction_note"] + " " + lanes["routing_note"]).str.strip()
+    return lanes.assign(flag=np.where(flagged, (FLAG + " " + reasons).str.strip(), ""))
 
 
 def _flag_filter(view: pd.DataFrame) -> pd.DataFrame:
     only_flagged = st.toggle("Show only flagged lanes", value=False)
-    return view[view["flag"] == FLAG] if only_flagged else view
+    return view[view["flag"] != ""] if only_flagged else view
 
 
 def _lanes_editor(view: pd.DataFrame, transit: pd.DataFrame) -> pd.DataFrame:
@@ -170,7 +174,9 @@ def _lanes_editor(view: pd.DataFrame, transit: pd.DataFrame) -> pd.DataFrame:
 def _lane_column_config(services: list[str]) -> dict:
     days = st.column_config.NumberColumn
     return {
-        "flag": st.column_config.TextColumn("", width=30),
+        "flag": st.column_config.TextColumn(
+            FLAG, width="medium", help="Why the lane needs review; click a cell to read it all"
+        ),
         "include": st.column_config.CheckboxColumn(
             "Include", help="Include this lane in the quote"
         ),
@@ -187,6 +193,9 @@ def _lane_column_config(services: list[str]) -> dict:
         ),
         "alt_route": "Faster alternative",
         "alt_days": days("Alt days", format="%.0f"),
+        "alt_unfulfilled": st.column_config.ListColumn(
+            "Alt NOT fulfilled", help="Requested services the faster alternative cannot provide"
+        ),
         "raw_email": st.column_config.TextColumn("Shipper email", width="large"),
     }
 
@@ -210,21 +219,29 @@ def _lane_review_actions(edited: pd.DataFrame, transit: pd.DataFrame, ctx: Agent
     reviewed = workflow.apply_lane_edits(lanes, edited)
     changed = workflow.changed_requirement_ids(lanes, edited)
     replan_col, approve_col = st.columns(2)
-    if replan_col.button(
-        f"🔁 Re-plan routes ({len(changed)} requirement edits)", disabled=not changed
-    ):
-        orchestrator().human(f"Human edited requirements on lanes {changed}")
-        st.session_state.lanes = workflow.replan(reviewed, transit, ctx.log)
-        st.session_state.editor_version += 1
-        st.rerun()
-    approve_help = "Re-plan first if you edited requirements" if changed else None
-    if approve_col.button(
-        "✅ Approve lanes & draft pricing request",
-        type="primary",
-        disabled=bool(changed),
-        help=approve_help,
-    ):
+    with replan_col:
+        replan_label = f"🔁 Re-plan routes ({len(changed)} requirement edits)"
+        if action_button(replan_label, "replan", disabled=not changed):
+            orchestrator().human(f"Human edited requirements on lanes {changed}")
+            _replan(reviewed, transit, ctx)
+    with approve_col:
+        approve_label = "✅ Approve lanes & draft pricing request"
+        approve_help = "Re-plan first if you edited requirements" if changed else None
+        approve = action_button(
+            approve_label,
+            "approve_lanes",
+            disabled=bool(changed),
+            type="primary",
+            help=approve_help,
+        )
+    if approve:
         _approve_lanes(reviewed, ctx)
+
+
+def _replan(reviewed: pd.DataFrame, transit: pd.DataFrame, ctx: AgentContext) -> None:
+    st.session_state.lanes = workflow.replan(reviewed, transit, ctx.log)
+    st.session_state.editor_version += 1
+    st.rerun()
 
 
 def _approve_lanes(reviewed: pd.DataFrame, ctx: AgentContext) -> None:

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import streamlit as st
 
-from .. import config, diagram
-from ..database import TABLES
+from ..adapters.database import TABLES
+from ..core import config
+from . import diagram
 from .state import STAGE_LABELS, Stage, get_db
 
 TABLE_HEIGHT = 420

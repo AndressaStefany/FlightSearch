@@ -13,11 +13,13 @@ from enum import IntEnum
 import pandas as pd
 import streamlit as st
 
-from .. import config, data_loader, snapshot
-from ..agent_log import AgentLog, AgentLogger
-from ..database import Database
-from ..llm import GeminiClient, OllamaClient
-from ..models import Email, ProcessRecord, ProcessSummary, RfpInfo
+from ..adapters import data_loader
+from ..adapters.database import Database
+from ..adapters.llm import GeminiClient, OllamaClient
+from ..core import config
+from ..core.agent_log import AgentLog, AgentLogger
+from ..core.models import Email, ProcessRecord, ProcessSummary, RfpInfo
+from ..pipeline import snapshot
 
 
 class Stage(IntEnum):

@@ -7,8 +7,8 @@ from typing import NamedTuple
 
 import streamlit as st
 
-from .. import config
-from ..llm import LLMClient, OfflineClient, gemini_configured, ollama_ready
+from ..adapters.llm import LLMClient, OfflineClient, gemini_configured, ollama_ready
+from ..core import config
 from .state import (
     STAGE_LABELS,
     Stage,
@@ -20,8 +20,10 @@ from .state import (
 )
 
 LEGEND = (
-    "**Legend**  \n🤖 AI agent step  \n🧑‍💼 **Human checkpoint** - the app waits for you  \n"
-    "📧 E-mails are **mocked** (stored in the Mailbox tab & DB)"
+    "**Legend**  \n🟠 Current step · ✅ Done  \n"
+    "🧑‍💼 **Human checkpoint** - the app waits for you  \n"
+    "Panel: 🧠 LLM call · 🛠️ tool (e.g. routing) · ⚠️ needs attention  \n"
+    "E-mails are **mocked** (stored in the Mailbox tab & DB)"
 )
 
 
@@ -63,7 +65,7 @@ def render_sidebar() -> LLMClient:
 
 
 def _processes() -> None:
-    st.header("📂 Processes")
+    st.header("Processes")
     if st.button("➕ New RFP", width="stretch"):
         new_process()
         st.rerun()
@@ -88,7 +90,7 @@ def _processes() -> None:
 
 def _rfp_settings() -> None:
     ss = st.session_state
-    st.header("⚙️ RFP settings")
+    st.header("RFP settings")
     ss.rfp_name = st.text_input("RFP name", ss.get("rfp_name", "Air Freight RFP 2026"))
     ss.shipper_name = st.text_input("Shipper contact", ss.get("shipper_name", ""))
     ss.shipper_email = st.text_input(
@@ -97,7 +99,7 @@ def _rfp_settings() -> None:
 
 
 def _llm_settings() -> LLMClient:
-    st.subheader("🧠 AI engine")
+    st.subheader("AI engine")
     ready = {name: engine.is_ready() for name, engine in ENGINES.items()}
     names = list(ENGINES)
     default = next(name for name in names if ready[name])

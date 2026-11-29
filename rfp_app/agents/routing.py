@@ -17,7 +17,7 @@ from typing import NamedTuple
 import networkx as nx
 import pandas as pd
 
-from .agent_log import AgentLog, AgentLogger
+from ..core.agent_log import AgentLog, AgentLogger
 
 AGENT = "Routing Agent"
 ROUTE_SEPARATOR = " → "

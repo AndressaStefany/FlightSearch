@@ -5,8 +5,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from . import config
-from .models import Email, Meeting, RfpInfo
+from ..core import config
+from ..core.models import Email, Meeting, RfpInfo
 
 ICS_TIME_FORMAT = "%Y%m%dT%H%M%S"
 FRIDAY = 4

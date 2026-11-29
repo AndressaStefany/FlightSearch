@@ -7,11 +7,14 @@ from datetime import datetime
 
 import streamlit as st
 
-from .. import config, emails, scheduling, workflow
-from ..context import AgentContext
-from ..models import Email, Proposal
+from ..adapters import scheduling
+from ..agents import emails
+from ..core import config
+from ..core.context import AgentContext
+from ..core.models import Email, Proposal
+from ..pipeline import workflow
 from .state import Stage, editor_key, get_db, goto, is_active, orchestrator, rfp_info, send_email
-from .widgets import email_editor, human_checkpoint, step_expander
+from .widgets import action_button, email_editor, human_checkpoint, step_expander
 
 REPLY_HEIGHT = 160
 OUTCOMES = ["accepted", "changes_requested", "declined"]
@@ -24,7 +27,7 @@ def step_quote() -> None:
         if active:
             human_checkpoint("Final check before the proposal leaves the building. Edit freely.")
         body = email_editor(st.session_state.quote, Stage.QUOTE, "quote")
-        if active and st.button("📤 Send quote to shipper", type="primary"):
+        if active and action_button("📤 Send quote to shipper", "send_quote", type="primary"):
             quote = replace(st.session_state.quote, body=body)
             st.session_state.quote = quote
             send_email(quote)
@@ -50,10 +53,21 @@ def step_customer_reply(ctx: AgentContext) -> None:
             disabled=not active,
             key=editor_key("customer_reply"),
         )
-        if active and st.button("🧠 Read & classify reply", disabled=not text.strip()):
+        if active and _classify_button(text):
             _classify_reply(text, ctx)
         if active and st.session_state.classification:
             _confirm_outcome()
+
+
+def _classify_button(text: str) -> bool:
+    """Disabled once this exact reply is classified; editing the reply enables it again."""
+    ss = st.session_state
+    already_classified = ss.classification is not None and text == ss.customer_reply
+    return action_button(
+        "🧠 Read & classify reply",
+        "classify_reply",
+        disabled=already_classified or not text.strip(),
+    )
 
 
 def _simulated_reply_picker() -> None:
@@ -73,7 +87,8 @@ def _classify_reply(text: str, ctx: AgentContext) -> None:
         ),
         "INBOUND",
     )
-    st.session_state.classification = emails.classify_customer_reply(text, ctx)
+    with st.spinner("Customer Comms agent is reading the shipper's reply…"):
+        st.session_state.classification = emails.classify_customer_reply(text, ctx)
     st.rerun()
 
 
@@ -94,7 +109,7 @@ def _accept_controls() -> None:
     date_col, time_col = st.columns(2)
     day = date_col.date_input("Kick-off date", slot.date())
     start_time = time_col.time_input("Kick-off time", slot.time())
-    if st.button("📅 Schedule kick-off & log proposal to DB", type="primary"):
+    if action_button("📅 Schedule kick-off & log proposal to DB", "accept", type="primary"):
         _accept(datetime.combine(day, start_time))
 
 
@@ -111,7 +126,7 @@ def _accept(start: datetime) -> None:
 
 
 def _revise_controls() -> None:
-    if st.button("↩️ Revise proposal (back to price review)", type="primary"):
+    if action_button("↩️ Revise proposal (back to price review)", "revise", type="primary"):
         orchestrator().human("Shipper requested changes - returning to price review")
         st.session_state.classification = None
         st.session_state.customer_reply = ""
@@ -120,7 +135,7 @@ def _revise_controls() -> None:
 
 
 def _decline_controls() -> None:
-    if st.button("🗂️ Close RFP as lost & log to DB", type="primary"):
+    if action_button("🗂️ Close RFP as lost & log to DB", "decline", type="primary"):
         _finish(_save_proposal("DECLINED"), "declined")
 
 

@@ -12,14 +12,14 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from rfp_app import config
-from rfp_app.context import AgentContext
+from rfp_app.core import config
+from rfp_app.core.context import AgentContext
 from rfp_app.ui.analysis_steps import step_ingest, step_review_lanes
-from rfp_app.ui.pricing_steps import step_pricing_request, step_review_prices
 from rfp_app.ui.closing_steps import step_customer_reply, step_done, step_quote
 from rfp_app.ui.panel import orchestration_panel, stepper
-from rfp_app.ui.state import Stage, init_state, load_transit_table
+from rfp_app.ui.pricing_steps import step_pricing_request, step_review_prices
 from rfp_app.ui.sidebar import render_sidebar
+from rfp_app.ui.state import Stage, init_state, load_transit_table
 from rfp_app.ui.tabs import database_tab, mailbox_tab, pipeline_tab
 
 

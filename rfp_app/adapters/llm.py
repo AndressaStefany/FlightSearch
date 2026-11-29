@@ -17,7 +17,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from .agent_log import AgentLog, AgentLogger
+from ..core.agent_log import AgentLog, AgentLogger
 
 REQUEST_TIMEOUT_MS = 30_000
 RETRY_PAUSE_SECONDS = 1.5

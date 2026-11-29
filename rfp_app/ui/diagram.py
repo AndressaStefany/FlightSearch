@@ -36,6 +36,7 @@ NODE_SPECS = [
     (6, "db", "Log proposal\n(SQLite)", "system"),
 ]
 PIPELINE_NODES = [PipelineNode(*spec) for spec in NODE_SPECS]
+FINAL_STAGE = max(node.stage for node in PIPELINE_NODES)  # reaching it completes the pipeline
 MAIN_FLOW = [
     "ingest", "extract", "route", "review1", "pricereq", "send1", "pricing",
     "parse", "review2", "quote", "send2", "customer", "classify", "confirm",
@@ -81,7 +82,7 @@ def _pipeline_node(node: PipelineNode, current_stage: int | None) -> str:
 def _fill(node: PipelineNode, current_stage: int | None) -> str:
     if current_stage is None:
         return ACTOR_FILLS[node.actor]
-    if node.stage < current_stage:
+    if node.stage < current_stage or current_stage == FINAL_STAGE:
         return DONE_FILL
     return CURRENT_FILL if node.stage == current_stage else PENDING_FILL
 

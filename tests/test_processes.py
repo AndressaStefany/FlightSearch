@@ -3,11 +3,11 @@
 import pandas as pd
 import pytest
 
-from rfp_app import snapshot, workflow
-from rfp_app.agent_log import AgentEvent
-from rfp_app.database import Database
-from rfp_app.emails import ReplyClassification
-from rfp_app.models import Email, Meeting, ProcessRecord
+from rfp_app.adapters.database import Database
+from rfp_app.agents.emails import ReplyClassification
+from rfp_app.core.agent_log import AgentEvent
+from rfp_app.core.models import Email, Meeting, ProcessRecord
+from rfp_app.pipeline import snapshot, workflow
 
 QUOTE = Email("rfp@carrier.test", "shipper@test", "Quote", "Dear shipper,\n...")
 DONE_STAGE = 6

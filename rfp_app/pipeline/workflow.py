@@ -9,9 +9,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import data_loader, extraction, routing
-from .agent_log import AgentLog
-from .context import AgentContext
+from ..adapters import data_loader
+from ..agents import extraction, routing
+from ..core.agent_log import AgentLog
+from ..core.context import AgentContext
 
 ROUTING_COLUMNS = [
     "path", "legs", "num_legs", "route", "total_days", "within_deadline", "fulfilled_requirements",
